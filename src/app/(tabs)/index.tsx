@@ -1,0 +1,158 @@
+import { router } from 'expo-router';
+import { useMemo } from 'react';
+import { Image, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Icon } from '../../components/Icon';
+import { Card, CategoryBadge, IconButton, ProgressBar } from '../../components/ui';
+import {
+  CATEGORY_INFO,
+  dayLabel,
+  daysLeftInMonth,
+  formatMoney,
+  monthTitle,
+  sum,
+  toMonthKey,
+  type Expense,
+} from '../../data';
+import { useStore } from '../../store';
+import { radius, space, type, useColors } from '../../theme';
+
+export default function HomeScreen() {
+  const c = useColors();
+  const { expenses, monthlyBudget, currencySymbol: sym } = useStore();
+  const monthKey = toMonthKey(new Date());
+
+  const monthExpenses = useMemo(() => expenses.filter((e) => e.date.startsWith(monthKey)), [expenses, monthKey]);
+  const spent = sum(monthExpenses);
+
+  const sections = useMemo(() => {
+    const byDay = new Map<string, Expense[]>();
+    [...monthExpenses]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+      .forEach((e) => byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]));
+    return [...byDay].map(([date, data]) => ({ title: `${dayLabel(date)} · ${formatMoney(sum(data), sym)}`, data }));
+  }, [monthExpenses, sym]);
+
+  const left = monthlyBudget != null ? monthlyBudget - spent : 0;
+  const days = daysLeftInMonth();
+
+  const summary = (
+    <Card style={styles.summary}>
+      <Text style={[type.labelLg, { color: c.onSurfaceVariant }]}>Spent this month</Text>
+      <View style={styles.amountRow}>
+        <Text style={[type.displayLg, { color: c.onSurface }]}>{formatMoney(spent, sym)}</Text>
+        {monthlyBudget != null && (
+          <Text style={[type.bodyLg, { color: c.onSurfaceVariant }]}> of {formatMoney(monthlyBudget, sym, true)}</Text>
+        )}
+      </View>
+      {monthlyBudget != null ? (
+        <>
+          <ProgressBar spent={spent} budget={monthlyBudget} />
+          <Text style={[type.bodyMd, { color: left < 0 ? c.error : c.onSurfaceVariant }]}>
+            {left >= 0 ? `${formatMoney(left, sym)} left` : `Over by ${formatMoney(-left, sym)}`} · {days}{' '}
+            {days === 1 ? 'day' : 'days'} to go
+          </Text>
+        </>
+      ) : (
+        <Pressable onPress={() => router.push({ pathname: '/budget', params: { key: 'total' } })} hitSlop={8}>
+          <Text style={[type.labelLg, { color: c.primary }]}>Set a monthly budget</Text>
+        </Pressable>
+      )}
+    </Card>
+  );
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
+      <View style={styles.header}>
+        <Text style={[type.headlineLg, { color: c.onSurface }]}>{monthTitle(monthKey)}</Text>
+        <IconButton name="settings" label="Settings" onPress={() => router.push('/settings')} />
+      </View>
+
+      <SectionList
+        sections={sections}
+        keyExtractor={(e) => e.id}
+        contentContainerStyle={styles.list}
+        stickySectionHeadersEnabled={false}
+        ListHeaderComponent={summary}
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <Image source={require('../../../assets/empty-illustration.png')} style={styles.emptyImage} />
+            <Text style={[type.titleLg, { color: c.onSurface }]}>No expenses yet</Text>
+            <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>Tap + to add your first one</Text>
+          </View>
+        }
+        renderSectionHeader={({ section }) => (
+          <Text style={[type.labelLg, styles.sectionHeader, { color: c.onSurfaceVariant }]}>{section.title}</Text>
+        )}
+        renderItem={({ item, index, section }) => (
+          <Pressable
+            onPress={() => router.push({ pathname: '/add', params: { id: item.id } })}
+            style={({ pressed }) => [
+              styles.row,
+              { backgroundColor: pressed ? c.surfaceContainer : c.surface },
+              index === 0 && styles.rowFirst,
+              index === section.data.length - 1 && styles.rowLast,
+              index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant },
+            ]}
+          >
+            <CategoryBadge category={item.category} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={[type.titleMd, { color: c.onSurface }]}>
+                {item.note || CATEGORY_INFO[item.category].label}
+              </Text>
+              <Text style={[type.labelMd, { color: c.onSurfaceVariant }]}>{CATEGORY_INFO[item.category].label}</Text>
+            </View>
+            <Text style={[type.titleMd, { color: c.onSurface, fontVariant: ['tabular-nums'] }]}>
+              {formatMoney(item.amount, sym)}
+            </Text>
+          </Pressable>
+        )}
+      />
+
+      <Pressable
+        onPress={() => router.push('/add')}
+        accessibilityRole="button"
+        accessibilityLabel="Add expense"
+        style={({ pressed }) => [styles.fab, { backgroundColor: c.primary, opacity: pressed ? 0.85 : 1 }]}
+      >
+        <Icon name="add" size={28} color={c.onPrimary} />
+      </Pressable>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.page,
+    paddingTop: space.lg,
+    paddingBottom: space.lg,
+  },
+  list: { paddingHorizontal: space.page, paddingBottom: 100 },
+  summary: { padding: space.xl, gap: space.md, marginBottom: space.xs },
+  amountRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
+  sectionHeader: { marginTop: space.xxl, marginBottom: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
+  rowFirst: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  rowLast: { borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
+  empty: { alignItems: 'center', gap: space.xs, paddingTop: space.xxxl * 1.5 },
+  emptyImage: { width: 144, height: 144, borderRadius: radius.lg, marginBottom: space.lg },
+  fab: {
+    position: 'absolute',
+    right: space.page,
+    bottom: space.xl,
+    width: 56,
+    height: 56,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+});
