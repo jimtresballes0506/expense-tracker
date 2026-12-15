@@ -1,11 +1,15 @@
+import * as DocumentPicker from 'expo-document-picker';
+import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { Card, IconButton, SectionLabel } from '../components/ui';
-import { CATEGORY_INFO, CURRENCIES, type ThemePref } from '../data';
+import { parseCsv, toCsv } from '../csv';
+import { CURRENCIES, toDateKey, type CurrencyCode, type ThemePref } from '../data';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
 
@@ -15,26 +19,99 @@ const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
-const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export default function SettingsScreen() {
   const c = useColors();
-  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses } = useStore();
+  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, importExpenses } = useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
+  const [busy, setBusy] = useState<'export' | 'import' | null>(null);
+
+  const chooseCurrency = (code: CurrencyCode) => {
+    setPickingCurrency(false);
+    if (code === currency) return;
+    if (expenses.length === 0) {
+      setCurrency(code);
+      return;
+    }
+    const symbol = CURRENCIES.find((cur) => cur.code === code)?.symbol;
+    Alert.alert(
+      `Switch to ${code}?`,
+      `Your ${plural(expenses.length, 'expense')} will show with ${symbol} instead of ${currencySymbol}. Amounts are not converted.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Switch', onPress: () => setCurrency(code) },
+      ],
+    );
+  };
 
   const exportCsv = async () => {
     if (expenses.length === 0) {
       Alert.alert('Nothing to export', 'Add an expense first.');
       return;
     }
-    const rows = [...expenses]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((e) => [e.date, CATEGORY_INFO[e.category].label, csvCell(e.note), e.amount.toFixed(2)].join(','));
-    const csv = [`date,category,note,amount_${currency}`, ...rows].join('\n');
-    await Share.share({ message: csv, title: 'Spendly expenses.csv' });
+    setBusy('export');
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert('Sharing unavailable', 'This device cannot share files.');
+        return;
+      }
+      const file = new File(Paths.cache, `spendly-expenses-${toDateKey(new Date())}.csv`);
+      file.create({ overwrite: true });
+      file.write(toCsv(expenses, currency));
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'text/csv',
+        UTI: 'public.comma-separated-values-text',
+        dialogTitle: 'Export expenses',
+      });
+    } catch (e) {
+      Alert.alert('Export failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const importCsv = async () => {
+    setBusy('import');
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'text/comma-separated-values', 'text/plain', 'application/vnd.ms-excel'],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      const { expenses: rows, invalid } = parseCsv(await new File(result.assets[0].uri).text());
+      if (rows.length === 0) {
+        Alert.alert('No expenses found', 'Choose a CSV file exported from Spendly.');
+        return;
+      }
+      const { added, duplicates } = importExpenses(rows);
+      const notes = [
+        duplicates > 0 && `${plural(duplicates, 'duplicate')} skipped`,
+        invalid > 0 && `${plural(invalid, 'unreadable row')} skipped`,
+      ].filter(Boolean);
+      Alert.alert(
+        added > 0 ? `Imported ${plural(added, 'expense')}` : 'Nothing new to import',
+        notes.length ? `${notes.join(', ')}.` : undefined,
+      );
+    } catch (e) {
+      Alert.alert('Import failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
   };
 
   const divider = { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant };
+
+  const actionRow = (label: string, icon: IconName, onPress: () => void, kind: 'export' | 'import', withDivider = false) => (
+    <Pressable
+      style={({ pressed }) => [styles.row, withDivider && divider, pressed && { backgroundColor: c.surfaceContainer }]}
+      onPress={onPress}
+      disabled={busy != null}
+    >
+      <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>{label}</Text>
+      {busy === kind ? <ActivityIndicator color={c.primary} /> : <Icon name={icon} size={20} color={c.onSurfaceVariant} />}
+    </Pressable>
+  );
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
@@ -53,22 +130,21 @@ export default function SettingsScreen() {
             </Text>
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
-          {pickingCurrency &&
-            CURRENCIES.map((cur) => (
-              <Pressable
-                key={cur.code}
-                style={[styles.row, styles.subRow, divider]}
-                onPress={() => {
-                  setCurrency(cur.code);
-                  setPickingCurrency(false);
-                }}
-              >
-                <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>
-                  {cur.code} {cur.symbol}
-                </Text>
-                {cur.code === currency && <Icon name="check" size={20} color={c.primary} />}
-              </Pressable>
-            ))}
+          {pickingCurrency && (
+            <>
+              <Text style={[type.bodyMd, styles.hint, { color: c.onSurfaceVariant }]}>
+                Changes the symbol shown. Amounts are not converted.
+              </Text>
+              {CURRENCIES.map((cur) => (
+                <Pressable key={cur.code} style={[styles.row, styles.subRow, divider]} onPress={() => chooseCurrency(cur.code)}>
+                  <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>
+                    {cur.code} {cur.symbol}
+                  </Text>
+                  {cur.code === currency && <Icon name="check" size={20} color={c.primary} />}
+                </Pressable>
+              ))}
+            </>
+          )}
           <View style={[styles.row, divider]}>
             <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Theme</Text>
             <View style={[styles.segment, { backgroundColor: c.surfaceContainer }]} accessibilityRole="radiogroup">
@@ -100,11 +176,13 @@ export default function SettingsScreen() {
 
         <SectionLabel>Data</SectionLabel>
         <Card>
-          <Pressable style={styles.row} onPress={exportCsv}>
-            <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Export to CSV</Text>
-            <Icon name="ios_share" size={20} color={c.onSurfaceVariant} />
-          </Pressable>
+          {actionRow('Export to CSV', 'ios_share', exportCsv, 'export')}
+          {actionRow('Import from CSV', 'file_open', importCsv, 'import', true)}
         </Card>
+        <Text style={[type.bodyMd, styles.footnote, { color: c.onSurfaceVariant }]}>
+          Expenses are stored only on this device. Export regularly to keep a backup; importing skips expenses you
+          already have.
+        </Text>
 
         <Text style={[type.labelMd, { color: c.outline, textAlign: 'center', marginTop: space.xxl }]}>Spendly v1.0</Text>
       </ScrollView>
@@ -117,6 +195,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space.page, paddingBottom: space.xxxl, gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56, paddingHorizontal: space.lg },
   subRow: { paddingLeft: space.xxl },
+  hint: { paddingHorizontal: space.lg, paddingBottom: space.md },
+  footnote: { paddingHorizontal: space.xs },
   segment: { flexDirection: 'row', borderRadius: radius.sm, padding: 2 },
   segmentItem: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.sm - 2 },
 });

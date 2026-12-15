@@ -17,6 +17,7 @@ const SYMBOLS = {
   arrow_downward: 'arrow.down',
   arrow_back: 'chevron.backward',
   ios_share: 'square.and.arrow.up',
+  file_open: 'square.and.arrow.down',
   delete: 'trash',
   check: 'checkmark',
 } as const;

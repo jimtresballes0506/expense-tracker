@@ -1,6 +1,7 @@
 import Storage from 'expo-sqlite/kv-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { expenseKey, type ImportedExpense } from './csv';
 import { CURRENCIES, type Category, type CurrencyCode, type Expense, type ThemePref } from './data';
 
 type State = {
@@ -35,6 +36,8 @@ type Store = State & {
   currencySymbol: string;
   saveExpense: (expense: Omit<Expense, 'id' | 'createdAt'> & { id?: string }) => void;
   deleteExpense: (id: string) => void;
+  /** Adds expenses, skipping any that match an existing one (same date, category, note and amount). */
+  importExpenses: (expenses: ImportedExpense[]) => { added: number; duplicates: number };
   setMonthlyBudget: (amount: number | null) => void;
   setCategoryBudget: (category: Category, amount: number | null) => void;
   setCurrency: (currency: CurrencyCode) => void;
@@ -81,6 +84,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const importExpenses = useCallback<Store['importExpenses']>(
+    (incoming) => {
+      const seen = new Set(state.expenses.map(expenseKey));
+      const now = Date.now();
+      const fresh: Expense[] = [];
+      for (const e of incoming) {
+        const key = expenseKey(e);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        fresh.push({ ...e, id: `${now.toString(36)}-${fresh.length}-${Math.random().toString(36).slice(2, 6)}`, createdAt: now });
+      }
+      if (fresh.length) setState((s) => ({ ...s, expenses: [...fresh, ...s.expenses] }));
+      return { added: fresh.length, duplicates: incoming.length - fresh.length };
+    },
+    [state.expenses],
+  );
+
   const setCurrency = useCallback((currency: CurrencyCode) => setState((s) => ({ ...s, currency })), []);
   const setTheme = useCallback((theme: ThemePref) => setState((s) => ({ ...s, theme })), []);
 
@@ -90,12 +110,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       currencySymbol: CURRENCIES.find((c) => c.code === state.currency)?.symbol ?? '₱',
       saveExpense,
       deleteExpense,
+      importExpenses,
       setMonthlyBudget,
       setCategoryBudget,
       setCurrency,
       setTheme,
     }),
-    [state, saveExpense, deleteExpense, setMonthlyBudget, setCategoryBudget, setCurrency, setTheme],
+    [state, saveExpense, deleteExpense, importExpenses, setMonthlyBudget, setCategoryBudget, setCurrency, setTheme],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

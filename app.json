@@ -32,7 +32,8 @@
           "backgroundColor": "#0F766E"
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-sharing"
     ],
     "scheme": "spendly"
   }
