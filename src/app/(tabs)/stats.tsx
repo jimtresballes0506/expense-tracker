@@ -1,0 +1,123 @@
+import { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Icon } from '../../components/Icon';
+import { Card, Donut, IconButton } from '../../components/ui';
+import { CATEGORIES, CATEGORY_INFO, formatMoney, monthName, monthTitle, shiftMonth, sum, toMonthKey } from '../../data';
+import { useStore } from '../../store';
+import { radius, space, type, useColors } from '../../theme';
+
+export default function StatsScreen() {
+  const c = useColors();
+  const { expenses, currencySymbol: sym } = useStore();
+  const currentMonth = toMonthKey(new Date());
+  const [monthKey, setMonthKey] = useState(currentMonth);
+  const prevKey = shiftMonth(monthKey, -1);
+
+  const { total, prevTotal, rows } = useMemo(() => {
+    const inMonth = expenses.filter((e) => e.date.startsWith(monthKey));
+    const total = sum(inMonth);
+    const rows = CATEGORIES.map((cat) => ({ cat, amount: sum(inMonth.filter((e) => e.category === cat)) }))
+      .filter((r) => r.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
+    return { total, prevTotal: sum(expenses.filter((e) => e.date.startsWith(prevKey))), rows };
+  }, [expenses, monthKey, prevKey]);
+
+  const change = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
+  const up = change != null && change > 0;
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
+      <View style={styles.header}>
+        <IconButton name="chevron_left" label="Previous month" onPress={() => setMonthKey(prevKey)} />
+        <Text style={[type.titleLg, { color: c.onSurface }]}>{monthTitle(monthKey)}</Text>
+        {monthKey < currentMonth ? (
+          <IconButton name="chevron_right" label="Next month" onPress={() => setMonthKey(shiftMonth(monthKey, 1))} />
+        ) : (
+          <View style={{ width: 44 }} />
+        )}
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        <Card style={styles.chartCard}>
+          <View style={styles.donutWrap}>
+            <Donut slices={rows.map((r) => ({ value: r.amount, color: CATEGORY_INFO[r.cat].chart }))} />
+            <View style={styles.donutCenter}>
+              <Text style={[type.labelMd, { color: c.onSurfaceVariant }]}>Total spent</Text>
+              <Text style={[type.headlineLg, { color: c.onSurface }]}>{formatMoney(total, sym)}</Text>
+            </View>
+          </View>
+        </Card>
+
+        <Text style={[type.titleMd, { color: c.onSurface, marginTop: space.xxl, marginBottom: space.md }]}>By category</Text>
+        {rows.length === 0 ? (
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>No expenses in {monthName(monthKey)}.</Text>
+        ) : (
+          <Card>
+            {rows.map((r, i) => {
+              const pct = total > 0 ? Math.round((r.amount / total) * 100) : 0;
+              return (
+                <View
+                  key={r.cat}
+                  style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant }]}
+                >
+                  <View style={[styles.dot, { backgroundColor: CATEGORY_INFO[r.cat].chart }]} />
+                  <View style={{ flex: 1, gap: space.sm }}>
+                    <View style={styles.rowTop}>
+                      <Text style={[type.titleMd, { color: c.onSurface, flex: 1 }]}>{CATEGORY_INFO[r.cat].label}</Text>
+                      <Text style={[type.titleMd, { color: c.onSurface }]}>{formatMoney(r.amount, sym, true)}</Text>
+                      <Text style={[type.labelMd, styles.pct, { color: c.onSurfaceVariant }]}>{pct}%</Text>
+                    </View>
+                    <View style={[styles.track, { backgroundColor: c.surfaceContainer }]}>
+                      <View style={[styles.fill, { width: `${pct}%`, backgroundColor: CATEGORY_INFO[r.cat].chart }]} />
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </Card>
+        )}
+
+        {change != null && change !== 0 && (
+          <View style={[styles.compare, { backgroundColor: up ? c.warningContainer : c.primaryContainer }]}>
+            <Icon name={up ? 'arrow_upward' : 'arrow_downward'} size={18} color={up ? c.onWarningContainer : c.primary} />
+            <Text style={[type.labelLg, { color: up ? c.onWarningContainer : c.onSurface }]}>
+              {Math.abs(change)}% {up ? 'more' : 'less'} than {monthName(prevKey)}
+            </Text>
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.md,
+    paddingTop: space.lg,
+    paddingBottom: space.sm,
+  },
+  content: { paddingHorizontal: space.page, paddingBottom: space.xxxl },
+  chartCard: { padding: space.xl, alignItems: 'center' },
+  donutWrap: { width: 200, height: 200, alignItems: 'center', justifyContent: 'center' },
+  donutCenter: { position: 'absolute', alignItems: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  pct: { width: 36, textAlign: 'right' },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  track: { height: 6, borderRadius: radius.full, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: radius.full },
+  compare: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginTop: space.lg,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderRadius: radius.lg,
+  },
+});
