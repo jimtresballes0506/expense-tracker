@@ -7,7 +7,8 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.xaczha.spendly"
     },
     "android": {
       "adaptiveIcon": {
@@ -15,7 +16,8 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.xaczha.spendly"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -35,6 +37,17 @@
       "expo-sqlite",
       "expo-sharing"
     ],
-    "scheme": "spendly"
+    "scheme": "spendly",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "7e0189da-bb48-4a4c-a9e3-1e7852ccaa0b"
+      }
+    },
+    "owner": "xaczha"
   }
 }
