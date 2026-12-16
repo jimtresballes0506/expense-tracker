@@ -1,19 +1,35 @@
+/** Spending categories (budgets and the Stats breakdown use these). */
 export const CATEGORIES = ['food', 'travel', 'shopping', 'bills', 'fun', 'other'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export const CATEGORY_INFO: Record<Category, { label: string; emoji: string; chart: string }> = {
+export const INCOME_CATEGORIES = ['salary', 'freelance', 'gift', 'other_income'] as const;
+export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
+
+export type AnyCategory = Category | IncomeCategory;
+export type EntryKind = 'expense' | 'income';
+
+export const CATEGORY_INFO: Record<AnyCategory, { label: string; emoji: string; chart: string }> = {
   food: { label: 'Food', emoji: '🍔', chart: '#0F766E' },
   travel: { label: 'Travel', emoji: '🚌', chart: '#64748B' },
   shopping: { label: 'Shopping', emoji: '🛍️', chart: '#479E96' },
   bills: { label: 'Bills', emoji: '🧾', chart: '#F59E0B' },
   fun: { label: 'Fun', emoji: '🎉', chart: '#80D5CB' },
   other: { label: 'Other', emoji: '📦', chart: '#CBD5E1' },
+  salary: { label: 'Salary', emoji: '💼', chart: '#0F766E' },
+  freelance: { label: 'Freelance', emoji: '💻', chart: '#479E96' },
+  gift: { label: 'Gift', emoji: '🎁', chart: '#80D5CB' },
+  other_income: { label: 'Other', emoji: '📈', chart: '#CBD5E1' },
 };
 
+export const categoriesFor = (kind: EntryKind): readonly AnyCategory[] =>
+  kind === 'income' ? INCOME_CATEGORIES : CATEGORIES;
+
+/** An expense or an income entry. Entries saved before income existed have no `kind` and are expenses. */
 export type Expense = {
   id: string;
+  kind?: EntryKind;
   amount: number;
-  category: Category;
+  category: AnyCategory;
   note: string;
   /** Local calendar date, YYYY-MM-DD */
   date: string;
@@ -71,6 +87,11 @@ export const formatMoney = (amount: number, symbol: string, whole = false) => {
 };
 
 export const sum = (list: Expense[]) => list.reduce((t, e) => t + e.amount, 0);
+
+export const isIncome = (e: Pick<Expense, 'kind'>) => e.kind === 'income';
+/** Only spending (excludes income entries). */
+export const spendingOf = (list: Expense[]) => list.filter((e) => !isIncome(e));
+export const incomeOf = (list: Expense[]) => list.filter(isIncome);
 
 /** 0..1 normal, warning from 90%, over above 100%. */
 export const budgetLevel = (spent: number, budget: number) =>

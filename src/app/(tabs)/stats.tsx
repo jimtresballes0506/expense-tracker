@@ -4,7 +4,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '../../components/Icon';
 import { Card, Donut, IconButton } from '../../components/ui';
-import { CATEGORIES, CATEGORY_INFO, formatMoney, monthName, monthTitle, shiftMonth, sum, toMonthKey } from '../../data';
+import {
+  CATEGORIES,
+  CATEGORY_INFO,
+  formatMoney,
+  incomeOf,
+  monthName,
+  monthTitle,
+  shiftMonth,
+  spendingOf,
+  sum,
+  toMonthKey,
+} from '../../data';
 import { useStore } from '../../store';
 import { radius, space, type, useColors } from '../../theme';
 
@@ -15,14 +26,17 @@ export default function StatsScreen() {
   const [monthKey, setMonthKey] = useState(currentMonth);
   const prevKey = shiftMonth(monthKey, -1);
 
-  const { total, prevTotal, rows } = useMemo(() => {
-    const inMonth = expenses.filter((e) => e.date.startsWith(monthKey));
+  const { total, income, prevTotal, rows } = useMemo(() => {
+    const all = expenses.filter((e) => e.date.startsWith(monthKey));
+    const inMonth = spendingOf(all);
     const total = sum(inMonth);
     const rows = CATEGORIES.map((cat) => ({ cat, amount: sum(inMonth.filter((e) => e.category === cat)) }))
       .filter((r) => r.amount > 0)
       .sort((a, b) => b.amount - a.amount);
-    return { total, prevTotal: sum(expenses.filter((e) => e.date.startsWith(prevKey))), rows };
+    const prevTotal = sum(spendingOf(expenses.filter((e) => e.date.startsWith(prevKey))));
+    return { total, income: sum(incomeOf(all)), prevTotal, rows };
   }, [expenses, monthKey, prevKey]);
+  const net = income - total;
 
   const change = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
   const up = change != null && change > 0;
@@ -40,6 +54,28 @@ export default function StatsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <Card style={styles.flowCard}>
+          {[
+            { label: 'Income', value: formatMoney(income, sym), color: c.primary },
+            { label: 'Spent', value: formatMoney(total, sym), color: c.onSurface },
+            {
+              label: 'Net',
+              value: `${net > 0 ? '+' : ''}${formatMoney(net, sym)}`,
+              color: net > 0 ? c.primary : net < 0 ? c.error : c.onSurface,
+            },
+          ].map((f, i) => (
+            <View
+              key={f.label}
+              style={[styles.flowItem, i > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: c.outlineVariant }]}
+            >
+              <Text style={[type.labelMd, { color: c.onSurfaceVariant }]}>{f.label}</Text>
+              <Text style={[type.titleMd, { color: f.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                {f.value}
+              </Text>
+            </View>
+          ))}
+        </Card>
+
         <Card style={styles.chartCard}>
           <View style={styles.donutWrap}>
             <Donut slices={rows.map((r) => ({ value: r.amount, color: CATEGORY_INFO[r.cat].chart }))} />
@@ -102,6 +138,8 @@ const styles = StyleSheet.create({
     paddingBottom: space.sm,
   },
   content: { paddingHorizontal: space.page, paddingBottom: space.xxxl },
+  flowCard: { flexDirection: 'row', paddingVertical: space.lg, marginBottom: space.lg },
+  flowItem: { flex: 1, alignItems: 'center', gap: space.xs, paddingHorizontal: space.sm },
   chartCard: { padding: space.xl, alignItems: 'center' },
   donutWrap: { width: 200, height: 200, alignItems: 'center', justifyContent: 'center' },
   donutCenter: { position: 'absolute', alignItems: 'center' },

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { budgetLevel, CATEGORY_INFO, formatMoney, type Category } from '../data';
+import { budgetLevel, CATEGORY_INFO, formatMoney, type AnyCategory } from '../data';
 import { cardShadow, radius, space, type, useColors } from '../theme';
 import { Icon, type IconName } from './Icon';
 
@@ -38,7 +38,7 @@ export function ProgressBar({ spent, budget, height = 8 }: { spent: number; budg
   );
 }
 
-export function CategoryBadge({ category, size = 44 }: { category: Category; size?: number }) {
+export function CategoryBadge({ category, size = 44 }: { category: AnyCategory; size?: number }) {
   const c = useColors();
   return (
     <View

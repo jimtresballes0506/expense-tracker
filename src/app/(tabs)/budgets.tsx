@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '../../components/Icon';
 import { Card, CategoryBadge, ProgressBar } from '../../components/ui';
-import { budgetLevel, CATEGORIES, CATEGORY_INFO, formatMoney, sum, toMonthKey } from '../../data';
+import { budgetLevel, CATEGORIES, CATEGORY_INFO, formatMoney, spendingOf, sum, toMonthKey } from '../../data';
 import { useStore } from '../../store';
 import { space, type, useColors } from '../../theme';
 
@@ -15,7 +15,7 @@ export default function BudgetsScreen() {
   const monthKey = toMonthKey(new Date());
 
   const spentBy = useMemo(() => {
-    const inMonth = expenses.filter((e) => e.date.startsWith(monthKey));
+    const inMonth = spendingOf(expenses.filter((e) => e.date.startsWith(monthKey)));
     return {
       total: sum(inMonth),
       ...Object.fromEntries(CATEGORIES.map((cat) => [cat, sum(inMonth.filter((e) => e.category === cat))])),

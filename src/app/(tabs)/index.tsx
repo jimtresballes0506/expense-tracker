@@ -11,6 +11,9 @@ import {
   daysLeftInMonth,
   formatMoney,
   monthTitle,
+  incomeOf,
+  isIncome,
+  spendingOf,
   sum,
   toMonthKey,
   type Expense,
@@ -24,14 +27,23 @@ export default function HomeScreen() {
   const monthKey = toMonthKey(new Date());
 
   const monthExpenses = useMemo(() => expenses.filter((e) => e.date.startsWith(monthKey)), [expenses, monthKey]);
-  const spent = sum(monthExpenses);
+  const spent = sum(spendingOf(monthExpenses));
+  const income = sum(incomeOf(monthExpenses));
+  const net = income - spent;
 
   const sections = useMemo(() => {
     const byDay = new Map<string, Expense[]>();
     [...monthExpenses]
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
       .forEach((e) => byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]));
-    return [...byDay].map(([date, data]) => ({ title: `${dayLabel(date)} · ${formatMoney(sum(data), sym)}`, data }));
+    return [...byDay].map(([date, data]) => {
+      const daySpent = sum(spendingOf(data));
+      const dayIncome = sum(incomeOf(data));
+      const totals = [daySpent > 0 && formatMoney(daySpent, sym), dayIncome > 0 && `+${formatMoney(dayIncome, sym)}`]
+        .filter(Boolean)
+        .join(' · ');
+      return { title: `${dayLabel(date)} · ${totals}`, data };
+    });
   }, [monthExpenses, sym]);
 
   const left = monthlyBudget != null ? monthlyBudget - spent : 0;
@@ -58,6 +70,20 @@ export default function HomeScreen() {
         <Pressable onPress={() => router.push({ pathname: '/budget', params: { key: 'total' } })} hitSlop={8}>
           <Text style={[type.labelLg, { color: c.primary }]}>Set a monthly budget</Text>
         </Pressable>
+      )}
+      {income > 0 && (
+        <View style={[styles.incomeRow, { borderTopColor: c.outlineVariant }]}>
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
+            Income <Text style={{ color: c.primary, fontFamily: type.labelLg.fontFamily }}>{formatMoney(income, sym)}</Text>
+          </Text>
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
+            Net{' '}
+            <Text style={{ color: net >= 0 ? c.primary : c.error, fontFamily: type.labelLg.fontFamily }}>
+              {net > 0 ? '+' : ''}
+              {formatMoney(net, sym)}
+            </Text>
+          </Text>
+        </View>
       )}
     </Card>
   );
@@ -103,7 +129,10 @@ export default function HomeScreen() {
               </Text>
               <Text style={[type.labelMd, { color: c.onSurfaceVariant }]}>{CATEGORY_INFO[item.category].label}</Text>
             </View>
-            <Text style={[type.titleMd, { color: c.onSurface, fontVariant: ['tabular-nums'] }]}>
+            <Text
+              style={[type.titleMd, { color: isIncome(item) ? c.primary : c.onSurface, fontVariant: ['tabular-nums'] }]}
+            >
+              {isIncome(item) ? '+' : ''}
               {formatMoney(item.amount, sym)}
             </Text>
           </Pressable>
@@ -133,6 +162,14 @@ const styles = StyleSheet.create({
   },
   list: { paddingHorizontal: space.page, paddingBottom: 100 },
   summary: { padding: space.xl, gap: space.md, marginBottom: space.xs },
+  incomeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   amountRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
   sectionHeader: { marginTop: space.xxl, marginBottom: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
