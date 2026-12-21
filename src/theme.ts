@@ -25,6 +25,11 @@ export const lightColors = {
     bills: '#FFEDEA',
     fun: '#F3E8FF',
     other: '#F1F5F9',
+    salary: '#D6F8F2',
+    freelance: '#EAF1FF',
+    gift: '#F3E8FF',
+    other_income: '#F1F5F9',
+    transfer: '#F1F5F9',
   },
 };
 
@@ -54,6 +59,11 @@ export const darkColors: Colors = {
     bills: '#3B1414',
     fun: '#2E1F47',
     other: '#1E293B',
+    salary: '#134E4A',
+    freelance: '#1C2A44',
+    gift: '#2E1F47',
+    other_income: '#1E293B',
+    transfer: '#1E293B',
   },
 };
 

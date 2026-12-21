@@ -6,11 +6,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../../components/Icon';
 import { Card, CategoryBadge, IconButton, ProgressBar } from '../../components/ui';
 import {
+  accountBalance,
   CATEGORY_INFO,
   dayLabel,
   daysLeftInMonth,
   formatMoney,
   monthTitle,
+  incomeOf,
+  isIncome,
+  isTransfer,
+  spendingOf,
   sum,
   toMonthKey,
   type Expense,
@@ -20,18 +25,34 @@ import { radius, space, type, useColors } from '../../theme';
 
 export default function HomeScreen() {
   const c = useColors();
-  const { expenses, monthlyBudget, currencySymbol: sym } = useStore();
+  const { expenses, accounts, monthlyBudget, currencySymbol: sym } = useStore();
   const monthKey = toMonthKey(new Date());
+  const balance = useMemo(() => accounts.reduce((t, a) => t + accountBalance(a, expenses), 0), [accounts, expenses]);
+  const accountNameById = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
+  const subtitle = (e: Expense) => {
+    if (isTransfer(e)) return `${accountNameById.get(e.accountId ?? '') ?? '?'} → ${accountNameById.get(e.toAccountId ?? '') ?? '?'}`;
+    const label = CATEGORY_INFO[e.category].label;
+    return accounts.length > 1 ? `${label} · ${accountNameById.get(e.accountId ?? '') ?? ''}` : label;
+  };
 
   const monthExpenses = useMemo(() => expenses.filter((e) => e.date.startsWith(monthKey)), [expenses, monthKey]);
-  const spent = sum(monthExpenses);
+  const spent = sum(spendingOf(monthExpenses));
+  const income = sum(incomeOf(monthExpenses));
+  const net = income - spent;
 
   const sections = useMemo(() => {
     const byDay = new Map<string, Expense[]>();
     [...monthExpenses]
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
       .forEach((e) => byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]));
-    return [...byDay].map(([date, data]) => ({ title: `${dayLabel(date)} · ${formatMoney(sum(data), sym)}`, data }));
+    return [...byDay].map(([date, data]) => {
+      const daySpent = sum(spendingOf(data));
+      const dayIncome = sum(incomeOf(data));
+      const totals = [daySpent > 0 && formatMoney(daySpent, sym), dayIncome > 0 && `+${formatMoney(dayIncome, sym)}`]
+        .filter(Boolean)
+        .join(' · ');
+      return { title: totals ? `${dayLabel(date)} · ${totals}` : dayLabel(date), data };
+    });
   }, [monthExpenses, sym]);
 
   const left = monthlyBudget != null ? monthlyBudget - spent : 0;
@@ -59,6 +80,30 @@ export default function HomeScreen() {
           <Text style={[type.labelLg, { color: c.primary }]}>Set a monthly budget</Text>
         </Pressable>
       )}
+      <View style={[styles.incomeRow, { borderTopColor: c.outlineVariant }]}>
+        {income > 0 && (
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
+            Income <Text style={{ color: c.primary, fontFamily: type.labelLg.fontFamily }}>{formatMoney(income, sym)}</Text>
+          </Text>
+        )}
+        {income > 0 && (
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
+            Net{' '}
+            <Text style={{ color: net >= 0 ? c.primary : c.error, fontFamily: type.labelLg.fontFamily }}>
+              {net > 0 ? '+' : ''}
+              {formatMoney(net, sym)}
+            </Text>
+          </Text>
+        )}
+        <Pressable onPress={() => router.navigate('/accounts')} hitSlop={8}>
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
+            Balance{' '}
+            <Text style={{ color: balance < 0 ? c.error : c.onSurface, fontFamily: type.labelLg.fontFamily }}>
+              {formatMoney(balance, sym)}
+            </Text>
+          </Text>
+        </Pressable>
+      </View>
     </Card>
   );
 
@@ -101,9 +146,20 @@ export default function HomeScreen() {
               <Text numberOfLines={1} style={[type.titleMd, { color: c.onSurface }]}>
                 {item.note || CATEGORY_INFO[item.category].label}
               </Text>
-              <Text style={[type.labelMd, { color: c.onSurfaceVariant }]}>{CATEGORY_INFO[item.category].label}</Text>
+              <Text numberOfLines={1} style={[type.labelMd, { color: c.onSurfaceVariant }]}>
+                {subtitle(item)}
+              </Text>
             </View>
-            <Text style={[type.titleMd, { color: c.onSurface, fontVariant: ['tabular-nums'] }]}>
+            <Text
+              style={[
+                type.titleMd,
+                {
+                  color: isIncome(item) ? c.primary : isTransfer(item) ? c.onSurfaceVariant : c.onSurface,
+                  fontVariant: ['tabular-nums'],
+                },
+              ]}
+            >
+              {isIncome(item) ? '+' : ''}
               {formatMoney(item.amount, sym)}
             </Text>
           </Pressable>
@@ -133,6 +189,14 @@ const styles = StyleSheet.create({
   },
   list: { paddingHorizontal: space.page, paddingBottom: 100 },
   summary: { padding: space.xl, gap: space.md, marginBottom: space.xs },
+  incomeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   amountRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
   sectionHeader: { marginTop: space.xxl, marginBottom: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },

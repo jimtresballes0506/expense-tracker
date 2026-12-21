@@ -29,6 +29,7 @@ function AppStack() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="add" options={{ presentation: 'modal' }} />
       <Stack.Screen name="budget" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="account" options={{ presentation: 'modal' }} />
       <Stack.Screen name="settings" />
     </Stack>
   );
