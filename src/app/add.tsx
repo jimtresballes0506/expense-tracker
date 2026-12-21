@@ -7,6 +7,7 @@ import { Calendar } from '../components/Calendar';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/ui';
 import { ACCOUNT_TYPE_INFO, categoriesFor, CATEGORY_INFO, dayLabel, toDateKey, type AnyCategory, type EntryKind } from '../data';
+import { FREQUENCIES, FREQUENCY_LABEL, repeatHint, type Frequency } from '../recurring';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
 
@@ -26,7 +27,7 @@ function pressKey(raw: string, key: (typeof KEYS)[number]) {
 export default function AddExpenseScreen() {
   const c = useColors();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { expenses, accounts, defaultAccountId, saveExpense, deleteExpense, currencySymbol } = useStore();
+  const { expenses, accounts, recurring, defaultAccountId, saveExpense, deleteExpense, currencySymbol } = useStore();
   const existing = id ? expenses.find((e) => e.id === id) : undefined;
 
   const [raw, setRaw] = useState(existing ? String(existing.amount) : '');
@@ -44,8 +45,10 @@ export default function AddExpenseScreen() {
   const noun = KIND_LABEL[kind];
   const [note, setNote] = useState(existing?.note ?? '');
   const [date, setDate] = useState(existing?.date ?? toDateKey(new Date()));
-  const [picking, setPicking] = useState<'date' | 'from' | 'to' | null>(null);
-  const togglePicker = (p: 'date' | 'from' | 'to') => setPicking((cur) => (cur === p ? null : p));
+  const [picking, setPicking] = useState<'date' | 'from' | 'to' | 'repeat' | null>(null);
+  const togglePicker = (p: 'date' | 'from' | 'to' | 'repeat') => setPicking((cur) => (cur === p ? null : p));
+  const [repeat, setRepeat] = useState<Frequency | 'never'>('never');
+  const rule = existing?.recurringId ? recurring.find((r) => r.id === existing.recurringId) : undefined;
 
   const isTransfer = kind === 'transfer';
   const canTransfer = accounts.length >= 2;
@@ -70,6 +73,7 @@ export default function AddExpenseScreen() {
       date,
       accountId: fromId,
       toAccountId: isTransfer ? toId : undefined,
+      repeat: repeat === 'never' ? undefined : repeat,
     });
     router.back();
   };
@@ -234,7 +238,46 @@ export default function AddExpenseScreen() {
               }}
             />
           )}
+          {rule ? (
+            <Pressable
+              onPress={() => router.push({ pathname: '/recurring-edit', params: { id: rule.id } })}
+              style={[styles.fieldRow, { borderTopColor: c.outlineVariant }]}
+              accessibilityRole="button"
+            >
+              <Icon name="repeat" size={20} color={c.onSurfaceVariant} />
+              <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>
+                Repeats {FREQUENCY_LABEL[rule.frequency].toLowerCase()}
+                {rule.paused ? ' (paused)' : ''}
+              </Text>
+              <Text style={[type.labelLg, { color: c.primary }]}>Manage</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => togglePicker('repeat')}
+              style={[styles.fieldRow, { borderTopColor: c.outlineVariant }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Repeat: ${repeat === 'never' ? 'Never' : FREQUENCY_LABEL[repeat]}`}
+            >
+              <Icon name="repeat" size={20} color={c.onSurfaceVariant} />
+              <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>
+                {repeat === 'never' ? "Doesn't repeat" : `Repeats ${FREQUENCY_LABEL[repeat].toLowerCase()}`}
+              </Text>
+              <Icon name="chevron_right" size={20} color={c.outline} />
+            </Pressable>
+          )}
+          {!rule &&
+            picking === 'repeat' &&
+            chipRow<Frequency | 'never'>(
+              [{ key: 'never', label: 'Never' }, ...FREQUENCIES.map((f) => ({ key: f, label: FREQUENCY_LABEL[f] }))],
+              repeat,
+              setRepeat,
+            )}
         </View>
+        {!rule && repeat !== 'never' && (
+          <Text style={[type.bodyMd, { color: c.onSurfaceVariant, marginTop: -space.md }]}>
+            {repeatHint(repeat, date)}
+          </Text>
+        )}
       </ScrollView>
 
       <View style={styles.bottom}>

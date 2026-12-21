@@ -30,9 +30,12 @@ export default function HomeScreen() {
   const balance = useMemo(() => accounts.reduce((t, a) => t + accountBalance(a, expenses), 0), [accounts, expenses]);
   const accountNameById = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
   const subtitle = (e: Expense) => {
-    if (isTransfer(e)) return `${accountNameById.get(e.accountId ?? '') ?? '?'} → ${accountNameById.get(e.toAccountId ?? '') ?? '?'}`;
-    const label = CATEGORY_INFO[e.category].label;
-    return accounts.length > 1 ? `${label} · ${accountNameById.get(e.accountId ?? '') ?? ''}` : label;
+    const base = isTransfer(e)
+      ? `${accountNameById.get(e.accountId ?? '') ?? '?'} → ${accountNameById.get(e.toAccountId ?? '') ?? '?'}`
+      : accounts.length > 1
+        ? `${CATEGORY_INFO[e.category].label} · ${accountNameById.get(e.accountId ?? '') ?? ''}`
+        : CATEGORY_INFO[e.category].label;
+    return e.recurringId ? `${base} · 🔁` : base;
   };
 
   const monthExpenses = useMemo(() => expenses.filter((e) => e.date.startsWith(monthKey)), [expenses, monthKey]);

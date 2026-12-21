@@ -1,11 +1,14 @@
 import Storage from 'expo-sqlite/kv-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 
 import { planImport, type ImportedExpense } from './csv';
+import { nextOccurrence, runDueRules, type Frequency, type RecurringRule } from './recurring';
 import {
   CURRENCIES,
   defaultAccount,
   migrateAccounts,
+  toDateKey,
   type Account,
   type AccountType,
   type Category,
@@ -24,6 +27,7 @@ type State = {
   categoryBudgets: Partial<Record<Category, number>>;
   currency: CurrencyCode;
   theme: ThemePref;
+  recurring: RecurringRule[];
 };
 
 const STORAGE_KEY = 'spendly-state-v1';
@@ -38,14 +42,23 @@ const initialState: State = {
   categoryBudgets: {},
   currency: 'PHP',
   theme: 'system',
+  recurring: [],
 };
+
+const todayKey = () => toDateKey(new Date());
+
+/** Adds any recurring entries that have come due. Returns the same object when nothing is due. */
+function applyDueRules(s: State): State {
+  const { rules, added } = runDueRules(s.recurring, s.expenses, todayKey());
+  return rules === s.recurring && added.length === 0 ? s : { ...s, recurring: rules, expenses: [...added, ...s.expenses] };
+}
 
 function loadState(): State {
   try {
     const raw = Storage.getItemSync(STORAGE_KEY);
     if (!raw) return initialState;
     const saved = { ...initialState, ...(JSON.parse(raw) as Partial<State>) };
-    return { ...saved, ...migrateAccounts(saved.expenses, saved.accounts) };
+    return applyDueRules({ ...saved, ...migrateAccounts(saved.expenses, saved.accounts) });
   } catch {
     return initialState;
   }
@@ -57,8 +70,13 @@ type Store = State & {
   currencySymbol: string;
   /** Preselected account on the Add screen. */
   defaultAccountId: string;
-  saveExpense: (expense: Omit<Expense, 'id' | 'createdAt'> & { id?: string }) => void;
+  /** With `repeat`, also sets up a recurring rule starting from this entry's date. */
+  saveExpense: (expense: Omit<Expense, 'id' | 'createdAt'> & { id?: string; repeat?: Frequency }) => void;
   deleteExpense: (id: string) => void;
+  /** Changes a rule's amount, note, frequency or paused state. Past entries are kept as they are. */
+  updateRecurring: (id: string, changes: { amount?: number; note?: string; frequency?: Frequency; paused?: boolean }) => void;
+  /** Stops a rule. Entries it already added are kept. */
+  deleteRecurring: (id: string) => void;
   /**
    * Adds entries, skipping any that match an existing one. Rows without an account go to the default
    * account; account names that don't exist yet are created with a 0 starting balance.
@@ -85,15 +103,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const defaultAccountId =
     state.lastAccountId && state.accounts.some((a) => a.id === state.lastAccountId) ? state.lastAccountId : state.accounts[0].id;
 
-  const saveExpense = useCallback<Store['saveExpense']>(({ id, ...fields }) => {
+  // Add entries that came due while the app was in the background (e.g. opened again the next day).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (status) => {
+      if (status === 'active') setState(applyDueRules);
+    });
+    return () => sub.remove();
+  }, []);
+
+  const saveExpense = useCallback<Store['saveExpense']>(({ id, repeat, ...fields }) => {
     setState((s) => {
       const lastAccountId = fields.kind === 'transfer' ? s.lastAccountId : (fields.accountId ?? s.lastAccountId);
+      const ruleId = repeat ? newId() : undefined;
+      let expenses: Expense[];
       if (id) {
-        return { ...s, lastAccountId, expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...fields } : e)) };
+        expenses = s.expenses.map((e) => (e.id === id ? { ...e, ...fields, ...(ruleId ? { recurringId: ruleId } : {}) } : e));
+      } else {
+        const expense: Expense = { ...fields, id: ruleId ? `${ruleId}@${fields.date}` : newId(), createdAt: Date.now(), recurringId: ruleId };
+        expenses = [expense, ...s.expenses];
       }
-      const expense: Expense = { ...fields, id: newId(), createdAt: Date.now() };
-      return { ...s, lastAccountId, expenses: [expense, ...s.expenses] };
+      let recurring = s.recurring;
+      if (repeat && ruleId) {
+        const { recurringId: _r, date: _d, ...template } = fields;
+        const anchorDay = Number(fields.date.slice(8, 10));
+        recurring = [
+          ...recurring,
+          { id: ruleId, template, frequency: repeat, anchorDay, nextDate: nextOccurrence(fields.date, repeat, anchorDay), paused: false, createdAt: Date.now() },
+        ];
+      }
+      // A repeat that starts in the past catches up right away.
+      return applyDueRules({ ...s, lastAccountId, expenses, recurring });
     });
+  }, []);
+
+  const updateRecurring = useCallback<Store['updateRecurring']>((id, { amount, note, frequency, paused }) => {
+    setState((s) =>
+      applyDueRules({
+        ...s,
+        recurring: s.recurring.map((r) => {
+          if (r.id !== id) return r;
+          const template = { ...r.template, ...(amount != null ? { amount } : {}), ...(note != null ? { note } : {}) };
+          let nextDate = r.nextDate;
+          // Resuming skips what was missed while paused, so it doesn't add a burst of old entries.
+          if (r.paused && paused === false) {
+            const today = todayKey();
+            while (nextDate < today) nextDate = nextOccurrence(nextDate, frequency ?? r.frequency, r.anchorDay);
+          }
+          return { ...r, template, frequency: frequency ?? r.frequency, paused: paused ?? r.paused, nextDate };
+        }),
+      }),
+    );
+  }, []);
+
+  const deleteRecurring = useCallback((id: string) => {
+    setState((s) => ({ ...s, recurring: s.recurring.filter((r) => r.id !== id) }));
   }, []);
 
   const deleteExpense = useCallback((id: string) => {
@@ -112,6 +175,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id) => {
       if (state.accounts.length <= 1) return 'last';
       if (state.expenses.some((e) => e.accountId === id || e.toAccountId === id)) return 'in-use';
+      if (state.recurring.some((r) => r.template.accountId === id || r.template.toAccountId === id)) return 'in-use';
       setState((s) => ({
         ...s,
         accounts: s.accounts.filter((a) => a.id !== id),
@@ -119,7 +183,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }));
       return 'deleted';
     },
-    [state.accounts, state.expenses],
+    [state.accounts, state.expenses, state.recurring],
   );
 
   const setMonthlyBudget = useCallback((amount: number | null) => {
@@ -154,6 +218,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       defaultAccountId,
       saveExpense,
       deleteExpense,
+      updateRecurring,
+      deleteRecurring,
       importExpenses,
       saveAccount,
       deleteAccount,
@@ -167,6 +233,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       defaultAccountId,
       saveExpense,
       deleteExpense,
+      updateRecurring,
+      deleteRecurring,
       importExpenses,
       saveAccount,
       deleteAccount,

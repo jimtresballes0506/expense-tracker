@@ -22,6 +22,7 @@ const SYMBOLS = {
   swap_horiz: 'arrow.left.arrow.right',
   delete: 'trash',
   check: 'checkmark',
+  repeat: 'repeat',
 } as const;
 
 export type IconName = keyof typeof SYMBOLS;

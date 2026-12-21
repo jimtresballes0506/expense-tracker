@@ -23,7 +23,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export default function SettingsScreen() {
   const c = useColors();
-  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, importExpenses } = useStore();
+  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, recurring, importExpenses } = useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
   const [busy, setBusy] = useState<'export' | 'import' | null>(null);
 
@@ -168,10 +168,15 @@ export default function SettingsScreen() {
           </View>
         </Card>
 
-        <SectionLabel>Categories</SectionLabel>
+        <SectionLabel>Categories &amp; recurring</SectionLabel>
         <Card>
           <Pressable style={styles.row} onPress={() => router.navigate('/budgets')}>
             <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Edit category budgets</Text>
+            <Icon name="chevron_right" size={20} color={c.outline} />
+          </Pressable>
+          <Pressable style={[styles.row, divider]} onPress={() => router.push('/recurring')}>
+            <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Recurring entries</Text>
+            {recurring.length > 0 && <Text style={[type.bodyLg, { color: c.onSurfaceVariant }]}>{recurring.length}</Text>}
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
         </Card>
