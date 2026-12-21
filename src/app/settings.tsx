@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '../components/Icon';
@@ -12,6 +12,8 @@ import { parseBackup } from '../backup';
 import { parseCsv, toCsv } from '../csv';
 import { CURRENCIES, toDateKey, type CurrencyCode, type ThemePref } from '../data';
 import { LOCK_AFTER_OPTIONS, useLock } from '../lock';
+import { DAILY_TIMES } from '../reminderPlan';
+import { useReminders } from '../reminders';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
 
@@ -41,6 +43,16 @@ export default function SettingsScreen() {
   } = useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
   const lock = useLock();
+  const reminders = useReminders();
+
+  const toggleReminder = async (which: 'bills' | 'daily', on: boolean) => {
+    if ((await reminders.setEnabled(which, on)) === 'denied') {
+      Alert.alert('Notifications are off for Spendly', 'Allow notifications for Spendly in your phone’s settings, then try again.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open settings', onPress: () => Linking.openSettings() },
+      ]);
+    }
+  };
 
   const toggleLock = async (on: boolean) => {
     const result = await lock.setEnabled(on);
@@ -264,6 +276,57 @@ export default function SettingsScreen() {
             {recurring.length > 0 && <Text style={[type.bodyLg, { color: c.onSurfaceVariant }]}>{recurring.length}</Text>}
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
+        </Card>
+
+        <SectionLabel>Reminders</SectionLabel>
+        <Card>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.bodyLg, { color: c.onSurface }]}>Bills due tomorrow</Text>
+              <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>The day before a recurring expense, at 9 AM</Text>
+            </View>
+            <Switch
+              value={reminders.bills}
+              onValueChange={(on) => toggleReminder('bills', on)}
+              trackColor={{ true: c.primary, false: c.surfaceContainer }}
+              accessibilityLabel="Bills due tomorrow"
+            />
+          </View>
+          <View style={[styles.row, divider]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.bodyLg, { color: c.onSurface }]}>Daily reminder</Text>
+              <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
+                {"To log your spending. Skipped on days you've added something."}
+              </Text>
+            </View>
+            <Switch
+              value={reminders.daily}
+              onValueChange={(on) => toggleReminder('daily', on)}
+              trackColor={{ true: c.primary, false: c.surfaceContainer }}
+              accessibilityLabel="Daily reminder"
+            />
+          </View>
+          {reminders.daily && (
+            <View style={[styles.row, divider, { flexWrap: 'wrap' }]}>
+              <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Time</Text>
+              <View style={[styles.segment, { backgroundColor: c.surfaceContainer }]} accessibilityRole="radiogroup">
+                {DAILY_TIMES.map((t) => {
+                  const selected = t.hour === reminders.dailyHour && reminders.dailyMinute === 0;
+                  return (
+                    <Pressable
+                      key={t.hour}
+                      onPress={() => reminders.setDailyTime(t.hour, 0)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      style={[styles.segmentItem, selected && { backgroundColor: c.surface }]}
+                    >
+                      <Text style={[type.labelLg, { color: selected ? c.onSurface : c.onSurfaceVariant }]}>{t.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </Card>
 
         <SectionLabel>Security</SectionLabel>
