@@ -140,12 +140,34 @@ export default function StatsScreen() {
             </Text>
           </View>
         )}
+
+        <Pressable
+          onPress={() => router.push({ pathname: '/report', params: { month: monthKey } })}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.reportLink, { borderColor: c.outlineVariant }, pressed && { backgroundColor: c.surfaceContainer }]}
+        >
+          <Icon name="ios_share" size={20} color={c.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[type.titleMd, { color: c.onSurface }]}>{monthName(monthKey)} report</Text>
+            <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>Summary, biggest expenses and goals. Share it as a PDF.</Text>
+          </View>
+          <Icon name="chevron_right" size={20} color={c.outline} />
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  reportLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    marginTop: space.xxl,
+    padding: space.lg,
+    borderWidth: 1,
+    borderRadius: radius.md,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
