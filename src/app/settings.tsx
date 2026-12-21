@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '../components/Icon';
 import { Card, IconButton, SectionLabel } from '../components/ui';
+import { parseBackup } from '../backup';
 import { parseCsv, toCsv } from '../csv';
 import { CURRENCIES, toDateKey, type CurrencyCode, type ThemePref } from '../data';
 import { useStore } from '../store';
@@ -19,13 +20,14 @@ const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 export default function SettingsScreen() {
   const c = useColors();
-  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, recurring, importExpenses } = useStore();
+  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, recurring, importExpenses, exportBackup, restoreBackup } =
+    useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
-  const [busy, setBusy] = useState<'export' | 'import' | null>(null);
+  const [busy, setBusy] = useState<'export' | 'import' | 'backup' | 'restore' | null>(null);
 
   const chooseCurrency = (code: CurrencyCode) => {
     setPickingCurrency(false);
@@ -71,6 +73,59 @@ export default function SettingsScreen() {
     }
   };
 
+  const backup = async () => {
+    setBusy('backup');
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert('Sharing unavailable', 'This device cannot share files.');
+        return;
+      }
+      const file = new File(Paths.cache, `spendly-backup-${toDateKey(new Date())}.json`);
+      file.create({ overwrite: true });
+      file.write(exportBackup());
+      await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Save Spendly backup' });
+    } catch (e) {
+      Alert.alert('Backup failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const restore = async () => {
+    setBusy('restore');
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/plain', 'application/octet-stream'],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      const { data, summary } = parseBackup(await new File(result.assets[0].uri).text());
+      const when = summary.exportedAt ? ` from ${summary.exportedAt.slice(0, 10)}` : '';
+      Alert.alert(
+        'Replace all data?',
+        `This replaces everything in Spendly with the backup${when}: ${plural(summary.entries, 'entry', 'entries')}, ${plural(
+          summary.accounts,
+          'account',
+        )}, ${plural(summary.recurring, 'recurring entry', 'recurring entries')}. What you have now will be lost.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Replace',
+            style: 'destructive',
+            onPress: () => {
+              restoreBackup(data);
+              Alert.alert('Restored', 'Your backup has been restored.');
+            },
+          },
+        ],
+      );
+    } catch (e) {
+      Alert.alert('Restore failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const importCsv = async () => {
     setBusy('import');
     try {
@@ -104,7 +159,7 @@ export default function SettingsScreen() {
 
   const divider = { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant };
 
-  const actionRow = (label: string, icon: IconName, onPress: () => void, kind: 'export' | 'import', withDivider = false) => (
+  const actionRow = (label: string, icon: IconName, onPress: () => void, kind: 'export' | 'import' | 'backup' | 'restore', withDivider = false) => (
     <Pressable
       style={({ pressed }) => [styles.row, withDivider && divider, pressed && { backgroundColor: c.surfaceContainer }]}
       onPress={onPress}
@@ -181,14 +236,23 @@ export default function SettingsScreen() {
           </Pressable>
         </Card>
 
-        <SectionLabel>Data</SectionLabel>
+        <SectionLabel>Backup</SectionLabel>
+        <Card>
+          {actionRow('Back up everything', 'ios_share', backup, 'backup')}
+          {actionRow('Restore from backup', 'file_open', restore, 'restore', true)}
+        </Card>
+        <Text style={[type.bodyMd, styles.footnote, { color: c.onSurfaceVariant }]}>
+          Your data is stored only on this device. A backup file keeps everything (entries, accounts and balances,
+          recurring entries, budgets and settings). Save it to Drive or Files regularly.
+        </Text>
+
+        <SectionLabel>Spreadsheet</SectionLabel>
         <Card>
           {actionRow('Export to CSV', 'ios_share', exportCsv, 'export')}
           {actionRow('Import from CSV', 'file_open', importCsv, 'import', true)}
         </Card>
         <Text style={[type.bodyMd, styles.footnote, { color: c.onSurfaceVariant }]}>
-          Expenses are stored only on this device. Export regularly to keep a backup; importing skips expenses you
-          already have.
+          CSV has your entries only, for Sheets or Excel. Importing adds to what you have and skips duplicates.
         </Text>
 
         <Text style={[type.labelMd, { color: c.outline, textAlign: 'center', marginTop: space.xxl }]}>Spendly v1.0</Text>

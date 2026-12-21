@@ -23,6 +23,7 @@ const SYMBOLS = {
   delete: 'trash',
   check: 'checkmark',
   repeat: 'repeat',
+  edit: 'pencil',
 } as const;
 
 export type IconName = keyof typeof SYMBOLS;

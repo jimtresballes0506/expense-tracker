@@ -32,7 +32,7 @@ export default function AccountsScreen() {
           {rows.map(({ account, balance }, i) => (
             <Pressable
               key={account.id}
-              onPress={() => router.push({ pathname: '/account', params: { id: account.id } })}
+              onPress={() => router.push({ pathname: '/account-detail', params: { id: account.id } })}
               style={({ pressed }) => [
                 styles.row,
                 pressed && { backgroundColor: c.surfaceContainer },

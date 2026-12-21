@@ -2,14 +2,15 @@ import Storage from 'expo-sqlite/kv-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
+import { serializeBackup, type SpendlyData } from './backup';
 import { planImport, type ImportedExpense } from './csv';
-import { nextOccurrence, runDueRules, type Frequency, type RecurringRule } from './recurring';
+import { nextOccurrence, runDueRules, type Frequency } from './recurring';
 import {
+  accountBalance,
   CURRENCIES,
   defaultAccount,
   migrateAccounts,
   toDateKey,
-  type Account,
   type AccountType,
   type Category,
   type CurrencyCode,
@@ -17,18 +18,7 @@ import {
   type ThemePref,
 } from './data';
 
-type State = {
-  expenses: Expense[];
-  accounts: Account[];
-  /** Account picked last on the Add screen; preselected next time. */
-  lastAccountId: string | null;
-  /** Overall monthly budget; null = not set */
-  monthlyBudget: number | null;
-  categoryBudgets: Partial<Record<Category, number>>;
-  currency: CurrencyCode;
-  theme: ThemePref;
-  recurring: RecurringRule[];
-};
+type State = SpendlyData;
 
 const STORAGE_KEY = 'spendly-state-v1';
 
@@ -82,7 +72,16 @@ type Store = State & {
    * account; account names that don't exist yet are created with a 0 starting balance.
    */
   importExpenses: (expenses: ImportedExpense[]) => { added: number; duplicates: number; newAccounts: string[] };
+  /** Everything as a full backup file (JSON). */
+  exportBackup: () => string;
+  /** Replaces all data with a validated backup. */
+  restoreBackup: (data: SpendlyData) => void;
   saveAccount: (account: AccountInput) => void;
+  /**
+   * Records the difference between what Spendly shows and the account's real balance as a balance
+   * adjustment dated today. Returns the difference (0 when they already match, so nothing is added).
+   */
+  adjustBalance: (accountId: string, actualBalance: number) => number;
   /** Refuses to delete the last account or one that has entries. */
   deleteAccount: (id: string) => 'deleted' | 'in-use' | 'last';
   setMonthlyBudget: (amount: number | null) => void;
@@ -171,6 +170,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const adjustBalance = useCallback<Store['adjustBalance']>(
+    (accountId, actual) => {
+      const account = state.accounts.find((a) => a.id === accountId);
+      if (!account) return 0;
+      const diff = Math.round((actual - accountBalance(account, state.expenses)) * 100) / 100;
+      if (diff === 0) return 0;
+      const entry: Expense = {
+        id: newId(),
+        kind: 'adjustment',
+        category: 'adjustment',
+        amount: diff,
+        note: '',
+        date: todayKey(),
+        accountId,
+        createdAt: Date.now(),
+      };
+      setState((s) => ({ ...s, expenses: [entry, ...s.expenses] }));
+      return diff;
+    },
+    [state.accounts, state.expenses],
+  );
+
   const deleteAccount = useCallback<Store['deleteAccount']>(
     (id) => {
       if (state.accounts.length <= 1) return 'last';
@@ -199,6 +220,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const exportBackup = useCallback(() => serializeBackup(state), [state]);
+  const restoreBackup = useCallback((data: SpendlyData) => {
+    setState(applyDueRules({ ...data, ...migrateAccounts(data.expenses, data.accounts) }));
+  }, []);
+
   const importExpenses = useCallback<Store['importExpenses']>(
     (incoming) => {
       const { added, accounts, newAccounts, duplicates } = planImport(incoming, state.expenses, state.accounts, defaultAccountId);
@@ -221,8 +247,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateRecurring,
       deleteRecurring,
       importExpenses,
+      exportBackup,
+      restoreBackup,
       saveAccount,
       deleteAccount,
+      adjustBalance,
       setMonthlyBudget,
       setCategoryBudget,
       setCurrency,
@@ -236,8 +265,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateRecurring,
       deleteRecurring,
       importExpenses,
+      exportBackup,
+      restoreBackup,
       saveAccount,
       deleteAccount,
+      adjustBalance,
       setMonthlyBudget,
       setCategoryBudget,
       setCurrency,

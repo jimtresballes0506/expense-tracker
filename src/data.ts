@@ -5,8 +5,8 @@ export type Category = (typeof CATEGORIES)[number];
 export const INCOME_CATEGORIES = ['salary', 'freelance', 'gift', 'other_income'] as const;
 export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
 
-export type AnyCategory = Category | IncomeCategory | 'transfer';
-export type EntryKind = 'expense' | 'income' | 'transfer';
+export type AnyCategory = Category | IncomeCategory | 'transfer' | 'adjustment';
+export type EntryKind = 'expense' | 'income' | 'transfer' | 'adjustment';
 
 export const CATEGORY_INFO: Record<AnyCategory, { label: string; emoji: string; chart: string }> = {
   food: { label: 'Food', emoji: '🍔', chart: '#0F766E' },
@@ -20,10 +20,17 @@ export const CATEGORY_INFO: Record<AnyCategory, { label: string; emoji: string; 
   gift: { label: 'Gift', emoji: '🎁', chart: '#80D5CB' },
   other_income: { label: 'Other', emoji: '📈', chart: '#CBD5E1' },
   transfer: { label: 'Transfer', emoji: '🔁', chart: '#CBD5E1' },
+  adjustment: { label: 'Balance adjustment', emoji: '⚖️', chart: '#CBD5E1' },
 };
 
 export const categoriesFor = (kind: EntryKind): readonly AnyCategory[] =>
-  kind === 'income' ? INCOME_CATEGORIES : kind === 'transfer' ? ['transfer'] : CATEGORIES;
+  kind === 'income'
+    ? INCOME_CATEGORIES
+    : kind === 'transfer'
+      ? ['transfer']
+      : kind === 'adjustment'
+        ? ['adjustment']
+        : CATEGORIES;
 
 /**
  * An expense, income or transfer entry. Entries saved before income existed have no `kind` and are
@@ -82,6 +89,8 @@ export function migrateAccounts(expenses: Expense[], accounts: Account[] | undef
 /** Starting balance + income − expenses ± transfers. */
 export const accountBalance = (account: Account, entries: Expense[]) =>
   entries.reduce((bal, e) => {
+    // Adjustments carry a signed amount: + when the real balance was higher than Spendly's.
+    if (e.kind === 'adjustment') return e.accountId === account.id ? bal + e.amount : bal;
     if (e.kind === 'transfer') {
       if (e.accountId === account.id) bal -= e.amount;
       if (e.toAccountId === account.id) bal += e.amount;
@@ -146,7 +155,8 @@ export const sum = (list: Expense[]) => list.reduce((t, e) => t + e.amount, 0);
 
 export const isIncome = (e: Pick<Expense, 'kind'>) => e.kind === 'income';
 export const isTransfer = (e: Pick<Expense, 'kind'>) => e.kind === 'transfer';
-export const isSpending = (e: Pick<Expense, 'kind'>) => !isIncome(e) && !isTransfer(e);
+export const isAdjustment = (e: Pick<Expense, 'kind'>) => e.kind === 'adjustment';
+export const isSpending = (e: Pick<Expense, 'kind'>) => !isIncome(e) && !isTransfer(e) && !isAdjustment(e);
 /** Only spending (excludes income and transfers between your own accounts). */
 export const spendingOf = (list: Expense[]) => list.filter(isSpending);
 export const incomeOf = (list: Expense[]) => list.filter(isIncome);
@@ -154,3 +164,11 @@ export const incomeOf = (list: Expense[]) => list.filter(isIncome);
 /** 0..1 normal, warning from 90%, over above 100%. */
 export const budgetLevel = (spent: number, budget: number) =>
   spent > budget ? 'over' : spent >= budget * 0.9 ? 'warning' : 'ok';
+
+/** How an entry changes one account's balance: + money in, − money out, 0 if it doesn't touch the account. */
+export function effectOn(e: Expense, accountId: string): number {
+  if (e.kind === 'transfer') return (e.toAccountId === accountId ? e.amount : 0) - (e.accountId === accountId ? e.amount : 0);
+  if (e.accountId !== accountId) return 0;
+  if (e.kind === 'adjustment' || e.kind === 'income') return e.amount;
+  return -e.amount;
+}

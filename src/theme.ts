@@ -30,6 +30,7 @@ export const lightColors = {
     gift: '#F3E8FF',
     other_income: '#F1F5F9',
     transfer: '#F1F5F9',
+    adjustment: '#F1F5F9',
   },
 };
 
@@ -64,6 +65,7 @@ export const darkColors: Colors = {
     gift: '#2E1F47',
     other_income: '#1E293B',
     transfer: '#1E293B',
+    adjustment: '#1E293B',
   },
 };
 
