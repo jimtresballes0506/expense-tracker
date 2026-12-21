@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Calendar } from '../components/Calendar';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/ui';
 import { ACCOUNT_TYPE_INFO, categoriesFor, CATEGORY_INFO, dayLabel, toDateKey, type AnyCategory, type EntryKind } from '../data';
@@ -53,15 +54,7 @@ export default function AddExpenseScreen() {
     return a ? `${ACCOUNT_TYPE_INFO[a.type].emoji} ${a.name}` : '';
   };
 
-  const recentDays = useMemo(
-    () =>
-      Array.from({ length: 14 }, (_, i) => {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        return toDateKey(d);
-      }),
-    [],
-  );
+  const today = toDateKey(new Date());
 
   const amount = Number(raw);
   const canSave = raw !== '' && amount > 0 && (!isTransfer || (canTransfer && fromId !== toId));
@@ -231,12 +224,16 @@ export default function AddExpenseScreen() {
             <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>{dayLabel(date)}</Text>
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
-          {picking === 'date' &&
-            chipRow(
-              recentDays.map((d) => ({ key: d, label: dayLabel(d) })),
-              date,
-              setDate,
-            )}
+          {picking === 'date' && (
+            <Calendar
+              value={date}
+              maxDate={today}
+              onChange={(d) => {
+                setDate(d);
+                setPicking(null);
+              }}
+            />
+          )}
         </View>
       </ScrollView>
 

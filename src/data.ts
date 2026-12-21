@@ -124,7 +124,8 @@ export const dayLabel = (dateKey: string, today = new Date()) => {
   y.setDate(y.getDate() - 1);
   if (dateKey === toDateKey(y)) return 'Yesterday';
   const d = parseDateKey(dateKey);
-  return `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
+  const label = `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
+  return d.getFullYear() === today.getFullYear() ? label : `${label}, ${d.getFullYear()}`;
 };
 
 export const daysLeftInMonth = (today = new Date()) =>
