@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { LockProvider } from '../lock';
+import { ReminderProvider } from '../reminders';
 import { StoreProvider, useStore } from '../store';
 import { darkColors, lightColors, ThemeContext, useColors } from '../theme';
 
@@ -56,7 +57,9 @@ export default function RootLayout() {
     <StoreProvider>
       <ThemedRoot>
         <LockProvider>
-          <AppStack />
+          <ReminderProvider>
+            <AppStack />
+          </ReminderProvider>
         </LockProvider>
       </ThemedRoot>
     </StoreProvider>

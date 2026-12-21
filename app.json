@@ -41,6 +41,14 @@
         {
           "faceIDPermission": "Allow $(PRODUCT_NAME) to use Face ID to unlock your finances."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#0F766E",
+          "enableRemoteNotifications": false
+        }
       ]
     ],
     "scheme": "spendly",
