@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '../components/Icon';
@@ -11,6 +11,7 @@ import { Card, IconButton, SectionLabel } from '../components/ui';
 import { parseBackup } from '../backup';
 import { parseCsv, toCsv } from '../csv';
 import { CURRENCIES, toDateKey, type CurrencyCode, type ThemePref } from '../data';
+import { LOCK_AFTER_OPTIONS, useLock } from '../lock';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
 
@@ -27,6 +28,17 @@ export default function SettingsScreen() {
   const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, recurring, importExpenses, exportBackup, restoreBackup } =
     useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
+  const lock = useLock();
+
+  const toggleLock = async (on: boolean) => {
+    const result = await lock.setEnabled(on);
+    if (result === 'no-screen-lock') {
+      Alert.alert(
+        'Set up a screen lock first',
+        "App lock uses your phone's fingerprint, face or PIN. Add one in your phone's settings, then try again.",
+      );
+    }
+  };
   const [busy, setBusy] = useState<'export' | 'import' | 'backup' | 'restore' | null>(null);
 
   const chooseCurrency = (code: CurrencyCode) => {
@@ -234,6 +246,45 @@ export default function SettingsScreen() {
             {recurring.length > 0 && <Text style={[type.bodyLg, { color: c.onSurfaceVariant }]}>{recurring.length}</Text>}
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
+        </Card>
+
+        <SectionLabel>Security</SectionLabel>
+        <Card>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.bodyLg, { color: c.onSurface }]}>App lock</Text>
+              <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>{"Fingerprint, face or your phone's PIN"}</Text>
+            </View>
+            <Switch
+              value={lock.enabled}
+              onValueChange={toggleLock}
+              trackColor={{ true: c.primary, false: c.surfaceContainer }}
+              accessibilityLabel="App lock"
+            />
+          </View>
+          {lock.enabled && (
+            <View style={[styles.row, divider]}>
+              <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Lock after</Text>
+              <View style={[styles.segment, { backgroundColor: c.surfaceContainer }]} accessibilityRole="radiogroup">
+                {LOCK_AFTER_OPTIONS.map((o) => {
+                  const selected = o.seconds === lock.lockAfterSeconds;
+                  return (
+                    <Pressable
+                      key={o.seconds}
+                      onPress={() => lock.setLockAfterSeconds(o.seconds)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      style={[styles.segmentItem, selected && { backgroundColor: c.surface }]}
+                    >
+                      <Text style={[type.labelLg, { color: selected ? c.onSurface : c.onSurfaceVariant }]}>
+                        {o.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </Card>
 
         <SectionLabel>Backup</SectionLabel>
