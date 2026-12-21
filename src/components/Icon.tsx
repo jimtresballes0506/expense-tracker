@@ -24,6 +24,9 @@ const SYMBOLS = {
   check: 'checkmark',
   repeat: 'repeat',
   edit: 'pencil',
+  search: 'magnifyingglass',
+  expand_more: 'chevron.down',
+  expand_less: 'chevron.up',
 } as const;
 
 export type IconName = keyof typeof SYMBOLS;

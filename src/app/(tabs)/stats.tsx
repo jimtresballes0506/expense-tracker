@@ -1,5 +1,6 @@
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '../../components/Icon';
@@ -12,6 +13,7 @@ import {
   shiftMonth,
   spendingOf,
   sum,
+  toDateKey,
   toMonthKey,
 } from '../../data';
 import { useStore } from '../../store';
@@ -38,6 +40,12 @@ export default function StatsScreen() {
     return { total, income: sum(incomeOf(all)), prevTotal, rows };
   }, [expenses, monthKey, prevKey]);
   const net = income - total;
+  /** Opens Search with this category's entries for the month shown. */
+  const showEntries = (category: string) => {
+    const first = new Date(`${monthKey}-01T00:00:00`);
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+    router.push({ pathname: '/search', params: { category, from: `${monthKey}-01`, to: toDateKey(last) } });
+  };
 
   const change = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
   const up = change != null && change > 0;
@@ -95,9 +103,16 @@ export default function StatsScreen() {
             {rows.map((r, i) => {
               const pct = total > 0 ? Math.round((r.amount / total) * 100) : 0;
               return (
-                <View
+                <Pressable
                   key={r.cat}
-                  style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant }]}
+                  onPress={() => showEntries(r.cat)}
+                  accessibilityRole="button"
+                  accessibilityHint="Shows these entries"
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && { backgroundColor: c.surfaceContainer },
+                    i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant },
+                  ]}
                 >
                   <View style={[styles.dot, { backgroundColor: categoryInfo(r.cat).color }]} />
                   <View style={{ flex: 1, gap: space.sm }}>
@@ -110,7 +125,8 @@ export default function StatsScreen() {
                       <View style={[styles.fill, { width: `${pct}%`, backgroundColor: categoryInfo(r.cat).color }]} />
                     </View>
                   </View>
-                </View>
+                  <Icon name="chevron_right" size={20} color={c.outline} />
+                </Pressable>
               );
             })}
           </Card>

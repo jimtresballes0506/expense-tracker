@@ -3,62 +3,35 @@ import { useMemo } from 'react';
 import { Image, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { EntryRow } from '../../components/EntryRow';
 import { Icon } from '../../components/Icon';
-import { Card, CategoryBadge, IconButton, ProgressBar } from '../../components/ui';
-import {
-  accountBalance,
-  dayLabel,
-  daysLeftInMonth,
-  formatMoney,
-  monthTitle,
-  incomeOf,
-  isAdjustment,
-  isIncome,
-  isTransfer,
-  spendingOf,
-  sum,
-  toMonthKey,
-  type Expense,
-} from '../../data';
+import { Card, IconButton, ProgressBar } from '../../components/ui';
+import { accountBalance, dayLabel, daysLeftInMonth, formatMoney, monthTitle, incomeOf, spendingOf, sum, toMonthKey } from '../../data';
+import { groupByDay } from '../../search';
 import { useStore } from '../../store';
 import { radius, space, type, useColors } from '../../theme';
 
 export default function HomeScreen() {
   const c = useColors();
-  const { expenses, accounts, monthlyBudget, currencySymbol: sym, categoryInfo } = useStore();
+  const { expenses, accounts, monthlyBudget, currencySymbol: sym } = useStore();
   const monthKey = toMonthKey(new Date());
   const balance = useMemo(() => accounts.reduce((t, a) => t + accountBalance(a, expenses), 0), [accounts, expenses]);
-  const accountNameById = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
-  const subtitle = (e: Expense) => {
-    const base = isAdjustment(e)
-      ? (accountNameById.get(e.accountId ?? '') ?? '')
-      : isTransfer(e)
-      ? `${accountNameById.get(e.accountId ?? '') ?? '?'} → ${accountNameById.get(e.toAccountId ?? '') ?? '?'}`
-      : accounts.length > 1
-        ? `${categoryInfo(e.category).label} · ${accountNameById.get(e.accountId ?? '') ?? ''}`
-        : categoryInfo(e.category).label;
-    return e.recurringId ? `${base} · 🔁` : base;
-  };
 
   const monthExpenses = useMemo(() => expenses.filter((e) => e.date.startsWith(monthKey)), [expenses, monthKey]);
   const spent = sum(spendingOf(monthExpenses));
   const income = sum(incomeOf(monthExpenses));
   const net = income - spent;
 
-  const sections = useMemo(() => {
-    const byDay = new Map<string, Expense[]>();
-    [...monthExpenses]
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
-      .forEach((e) => byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]));
-    return [...byDay].map(([date, data]) => {
-      const daySpent = sum(spendingOf(data));
-      const dayIncome = sum(incomeOf(data));
-      const totals = [daySpent > 0 && formatMoney(daySpent, sym), dayIncome > 0 && `+${formatMoney(dayIncome, sym)}`]
-        .filter(Boolean)
-        .join(' · ');
-      return { title: totals ? `${dayLabel(date)} · ${totals}` : dayLabel(date), data };
-    });
-  }, [monthExpenses, sym]);
+  const sections = useMemo(
+    () =>
+      groupByDay([...monthExpenses].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)).map((day) => {
+        const totals = [day.spent > 0 && formatMoney(day.spent, sym), day.income > 0 && `+${formatMoney(day.income, sym)}`]
+          .filter(Boolean)
+          .join(' · ');
+        return { title: totals ? `${dayLabel(day.date)} · ${totals}` : dayLabel(day.date), data: day.data };
+      }),
+    [monthExpenses, sym],
+  );
 
   const left = monthlyBudget != null ? monthlyBudget - spent : 0;
   const days = daysLeftInMonth();
@@ -116,7 +89,10 @@ export default function HomeScreen() {
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
       <View style={styles.header}>
         <Text style={[type.headlineLg, { color: c.onSurface }]}>{monthTitle(monthKey)}</Text>
-        <IconButton name="settings" label="Settings" onPress={() => router.push('/settings')} />
+        <View style={{ flexDirection: 'row' }}>
+          <IconButton name="search" label="Search" onPress={() => router.push('/search')} />
+          <IconButton name="settings" label="Settings" onPress={() => router.push('/settings')} />
+        </View>
       </View>
 
       <SectionList
@@ -136,42 +112,7 @@ export default function HomeScreen() {
           <Text style={[type.labelLg, styles.sectionHeader, { color: c.onSurfaceVariant }]}>{section.title}</Text>
         )}
         renderItem={({ item, index, section }) => (
-          <Pressable
-            onPress={() =>
-              isAdjustment(item)
-                ? router.push({ pathname: '/account-detail', params: { id: item.accountId ?? '' } })
-                : router.push({ pathname: '/add', params: { id: item.id } })
-            }
-            style={({ pressed }) => [
-              styles.row,
-              { backgroundColor: pressed ? c.surfaceContainer : c.surface },
-              index === 0 && styles.rowFirst,
-              index === section.data.length - 1 && styles.rowLast,
-              index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant },
-            ]}
-          >
-            <CategoryBadge category={item.category} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={[type.titleMd, { color: c.onSurface }]}>
-                {item.note || categoryInfo(item.category).label}
-              </Text>
-              <Text numberOfLines={1} style={[type.labelMd, { color: c.onSurfaceVariant }]}>
-                {subtitle(item)}
-              </Text>
-            </View>
-            <Text
-              style={[
-                type.titleMd,
-                {
-                  color: isIncome(item) ? c.primary : isTransfer(item) || isAdjustment(item) ? c.onSurfaceVariant : c.onSurface,
-                  fontVariant: ['tabular-nums'],
-                },
-              ]}
-            >
-              {isIncome(item) || (isAdjustment(item) && item.amount > 0) ? '+' : ''}
-              {formatMoney(item.amount, sym)}
-            </Text>
-          </Pressable>
+          <EntryRow item={item} first={index === 0} last={index === section.data.length - 1} />
         )}
       />
 
@@ -208,9 +149,6 @@ const styles = StyleSheet.create({
   },
   amountRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
   sectionHeader: { marginTop: space.xxl, marginBottom: space.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
-  rowFirst: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  rowLast: { borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
   empty: { alignItems: 'center', gap: space.xs, paddingTop: space.xxxl * 1.5 },
   emptyImage: { width: 144, height: 144, borderRadius: radius.lg, marginBottom: space.lg },
   fab: {
