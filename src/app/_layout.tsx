@@ -36,6 +36,7 @@ function AppStack() {
       <Stack.Screen name="adjust-balance" options={{ presentation: 'modal' }} />
       <Stack.Screen name="recurring-edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="categories" />
+      <Stack.Screen name="search" />
       <Stack.Screen name="category-edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="settings" />
     </Stack>
