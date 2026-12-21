@@ -39,6 +39,7 @@ function AppStack() {
       <Stack.Screen name="categories" />
       <Stack.Screen name="search" />
       <Stack.Screen name="goal-detail" />
+      <Stack.Screen name="report" />
       <Stack.Screen name="goal-edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="goal-deposit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="category-edit" options={{ presentation: 'modal' }} />
