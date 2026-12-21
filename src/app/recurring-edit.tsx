@@ -4,7 +4,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CategoryBadge, IconButton } from '../components/ui';
-import { CATEGORY_INFO, dayLabel } from '../data';
+import { dayLabel } from '../data';
 import { describeSchedule, FREQUENCIES, FREQUENCY_LABEL, type Frequency } from '../recurring';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
@@ -12,7 +12,7 @@ import { radius, space, type, useColors } from '../theme';
 export default function RecurringEditScreen() {
   const c = useColors();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { recurring, currencySymbol, updateRecurring, deleteRecurring } = useStore();
+  const { recurring, currencySymbol, updateRecurring, deleteRecurring, categoryInfo } = useStore();
   const rule = recurring.find((r) => r.id === id);
 
   const [amountText, setAmountText] = useState(rule ? String(rule.template.amount) : '');
@@ -68,7 +68,7 @@ export default function RecurringEditScreen() {
         <View style={styles.summary}>
           <CategoryBadge category={rule.template.category} />
           <View style={{ flex: 1 }}>
-            <Text style={[type.titleMd, { color: c.onSurface }]}>{CATEGORY_INFO[rule.template.category].label}</Text>
+            <Text style={[type.titleMd, { color: c.onSurface }]}>{categoryInfo(rule.template.category).label}</Text>
             <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>
               {paused ? 'Paused' : `${describeSchedule(frequency, rule.nextDate, rule.anchorDay)} · next ${dayLabel(rule.nextDate)}`}
             </Text>

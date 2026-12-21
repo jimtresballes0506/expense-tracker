@@ -1,4 +1,5 @@
 import { parseBackup, serializeBackup, type SpendlyData } from '../backup';
+import { DEFAULT_CATEGORIES } from '../data';
 
 const data: SpendlyData = {
   expenses: [
@@ -13,7 +14,8 @@ const data: SpendlyData = {
   ],
   lastAccountId: 'bdo',
   monthlyBudget: 12000,
-  categoryBudgets: { food: 3000, bills: 5000 },
+  categoryBudgets: { food: 3000, bills: 5000, pets: 800 },
+  categories: [...DEFAULT_CATEGORIES, { id: 'pets', kind: 'expense', label: 'Pets', emoji: '🐶', color: '#16A34A' }],
   currency: 'PHP',
   theme: 'dark',
   recurring: [
@@ -45,6 +47,41 @@ describe('full backup', () => {
     expect(summary).toEqual({ exportedAt: '2026-12-21T07:00:00.000Z', entries: 4, accounts: 2, recurring: 1 });
   });
 
+  it('restores custom categories and the entries and budgets that use them', () => {
+    const withPet = mutate((f) => (f.data.expenses[2].category = 'pets'));
+    const restored = parseBackup(withPet).data;
+    expect(restored.expenses[2].category).toBe('pets');
+    expect(restored.categories.find((c) => c.id === 'pets')?.label).toBe('Pets');
+    expect(restored.categoryBudgets.pets).toBe(800);
+  });
+
+  it('accepts version 1 backups (before custom categories) with the built-in categories', () => {
+    const v1 = parseBackup(
+      mutate((f) => {
+        f.version = 1;
+        delete f.data.categories;
+      }),
+    ).data;
+    expect(v1.categories).toEqual(DEFAULT_CATEGORIES);
+    expect(v1.expenses).toEqual(data.expenses);
+    expect(v1.categoryBudgets).toEqual({ food: 3000, bills: 5000 });
+  });
+
+  it('moves entries with an unknown or wrong-type category to Other, keeping both Others', () => {
+    const fixed = parseBackup(
+      mutate((f) => {
+        f.data.expenses[2].category = 'ghost';
+        f.data.expenses[0].category = 'food'; // an income can't be in a spending category
+        f.data.recurring[0].template.category = 'ghost';
+        f.data.categories = f.data.categories.filter((c: { id: string }) => c.id !== 'other_income');
+      }),
+    ).data;
+    expect(fixed.expenses[2].category).toBe('other');
+    expect(fixed.expenses[0].category).toBe('other_income');
+    expect(fixed.recurring[0].template.category).toBe('other_income');
+    expect(fixed.categories.some((c) => c.id === 'other_income' && c.kind === 'income')).toBe(true);
+  });
+
   it('accepts backups saved before recurring entries existed', () => {
     expect(parseBackup(mutate((f) => delete f.data.recurring)).data.recurring).toEqual([]);
   });
@@ -59,6 +96,9 @@ describe('full backup', () => {
     ['a non-numeric amount', mutate((f) => (f.data.expenses[0].amount = 'lots')), /entry 1: amount/],
     ['a transfer without a destination', mutate((f) => delete f.data.expenses[1].toAccountId), /transfer account/],
     ['an unknown repeat frequency', mutate((f) => (f.data.recurring[0].frequency = 'daily')), /recurring 1: frequency/],
+    ['a category with no name', mutate((f) => (f.data.categories[0].label = ' ')), /category 1/],
+    ['two categories with the same id', mutate((f) => (f.data.categories[1].id = 'food')), /category 2/],
+    ['a category of unknown type', mutate((f) => (f.data.categories[0].kind = 'transfer')), /category 1: type/],
   ])('rejects %s', (_label, input, message) => {
     expect(() => parseBackup(input)).toThrow(message);
   });

@@ -4,14 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '../components/Icon';
 import { Card, CategoryBadge, IconButton } from '../components/ui';
-import { CATEGORY_INFO, dayLabel, formatMoney } from '../data';
+import { dayLabel, formatMoney } from '../data';
 import { describeSchedule } from '../recurring';
 import { useStore } from '../store';
 import { space, type, useColors } from '../theme';
 
 export default function RecurringScreen() {
   const c = useColors();
-  const { recurring, accounts, currencySymbol: sym } = useStore();
+  const { recurring, accounts, currencySymbol: sym, categoryInfo } = useStore();
   const accountName = (id?: string) => accounts.find((a) => a.id === id)?.name ?? '';
   const rules = [...recurring].sort((a, b) => Number(a.paused) - Number(b.paused) || a.nextDate.localeCompare(b.nextDate));
 
@@ -53,7 +53,7 @@ export default function RecurringScreen() {
                   <CategoryBadge category={t.category} size={40} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text numberOfLines={1} style={[type.titleMd, { color: c.onSurface }]}>
-                      {t.note || CATEGORY_INFO[t.category].label}
+                      {t.note || categoryInfo(t.category).label}
                     </Text>
                     <Text numberOfLines={1} style={[type.labelMd, { color: c.onSurfaceVariant }]}>
                       {describeSchedule(r.frequency, r.nextDate, r.anchorDay)} · {where}

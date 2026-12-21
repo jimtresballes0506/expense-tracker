@@ -5,8 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../../components/Icon';
 import { Card, Donut, IconButton } from '../../components/ui';
 import {
-  CATEGORIES,
-  CATEGORY_INFO,
   formatMoney,
   incomeOf,
   monthName,
@@ -21,7 +19,7 @@ import { radius, space, type, useColors } from '../../theme';
 
 export default function StatsScreen() {
   const c = useColors();
-  const { expenses, currencySymbol: sym } = useStore();
+  const { expenses, currencySymbol: sym, categoryInfo } = useStore();
   const currentMonth = toMonthKey(new Date());
   const [monthKey, setMonthKey] = useState(currentMonth);
   const prevKey = shiftMonth(monthKey, -1);
@@ -30,7 +28,10 @@ export default function StatsScreen() {
     const all = expenses.filter((e) => e.date.startsWith(monthKey));
     const inMonth = spendingOf(all);
     const total = sum(inMonth);
-    const rows = CATEGORIES.map((cat) => ({ cat, amount: sum(inMonth.filter((e) => e.category === cat)) }))
+    const byCategory = new Map<string, number>();
+    for (const e of inMonth) byCategory.set(e.category, (byCategory.get(e.category) ?? 0) + e.amount);
+    const rows = [...byCategory]
+      .map(([cat, amount]) => ({ cat, amount }))
       .filter((r) => r.amount > 0)
       .sort((a, b) => b.amount - a.amount);
     const prevTotal = sum(spendingOf(expenses.filter((e) => e.date.startsWith(prevKey))));
@@ -78,7 +79,7 @@ export default function StatsScreen() {
 
         <Card style={styles.chartCard}>
           <View style={styles.donutWrap}>
-            <Donut slices={rows.map((r) => ({ value: r.amount, color: CATEGORY_INFO[r.cat].chart }))} />
+            <Donut slices={rows.map((r) => ({ value: r.amount, color: categoryInfo(r.cat).color }))} />
             <View style={styles.donutCenter}>
               <Text style={[type.labelMd, { color: c.onSurfaceVariant }]}>Total spent</Text>
               <Text style={[type.headlineLg, { color: c.onSurface }]}>{formatMoney(total, sym)}</Text>
@@ -98,15 +99,15 @@ export default function StatsScreen() {
                   key={r.cat}
                   style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant }]}
                 >
-                  <View style={[styles.dot, { backgroundColor: CATEGORY_INFO[r.cat].chart }]} />
+                  <View style={[styles.dot, { backgroundColor: categoryInfo(r.cat).color }]} />
                   <View style={{ flex: 1, gap: space.sm }}>
                     <View style={styles.rowTop}>
-                      <Text style={[type.titleMd, { color: c.onSurface, flex: 1 }]}>{CATEGORY_INFO[r.cat].label}</Text>
+                      <Text style={[type.titleMd, { color: c.onSurface, flex: 1 }]}>{categoryInfo(r.cat).label}</Text>
                       <Text style={[type.titleMd, { color: c.onSurface }]}>{formatMoney(r.amount, sym, true)}</Text>
                       <Text style={[type.labelMd, styles.pct, { color: c.onSurfaceVariant }]}>{pct}%</Text>
                     </View>
                     <View style={[styles.track, { backgroundColor: c.surfaceContainer }]}>
-                      <View style={[styles.fill, { width: `${pct}%`, backgroundColor: CATEGORY_INFO[r.cat].chart }]} />
+                      <View style={[styles.fill, { width: `${pct}%`, backgroundColor: categoryInfo(r.cat).color }]} />
                     </View>
                   </View>
                 </View>

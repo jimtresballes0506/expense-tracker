@@ -4,15 +4,14 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconButton } from '../components/ui';
-import { CATEGORIES, CATEGORY_INFO, type Category } from '../data';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
 
 export default function BudgetEditScreen() {
   const c = useColors();
   const { key } = useLocalSearchParams<{ key?: string }>();
-  const { monthlyBudget, categoryBudgets, currencySymbol, setMonthlyBudget, setCategoryBudget } = useStore();
-  const category = CATEGORIES.includes(key as Category) ? (key as Category) : null;
+  const { monthlyBudget, categoryBudgets, currencySymbol, setMonthlyBudget, setCategoryBudget, categories, categoryInfo } = useStore();
+  const category = categories.some((cat) => cat.id === key && cat.kind === 'expense') ? key! : null;
   const current = category ? categoryBudgets[category] : monthlyBudget;
   const [text, setText] = useState(current != null ? String(current) : '');
 
@@ -29,7 +28,7 @@ export default function BudgetEditScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
       <View style={styles.header}>
         <Text style={[type.titleLg, { color: c.onSurface }]}>
-          {category ? `${CATEGORY_INFO[category].label} budget` : 'Monthly budget'}
+          {category ? `${categoryInfo(category).label} budget` : 'Monthly budget'}
         </Text>
         <IconButton name="close" label="Close" onPress={() => router.back()} />
       </View>

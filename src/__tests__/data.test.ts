@@ -1,16 +1,22 @@
 import {
   accountBalance,
   budgetLevel,
+  categoriesFor,
+  categoryInfo,
   dayLabel,
+  DEFAULT_CATEGORIES,
   daysLeftInMonth,
   effectOn,
   formatMoney,
   incomeOf,
   migrateAccounts,
+  migrateCategories,
+  nextCategoryColor,
   shiftMonth,
   spendingOf,
   sum,
   type Account,
+  type CategoryDef,
   type Expense,
 } from '../data';
 
@@ -102,5 +108,48 @@ describe('budgetLevel', () => {
     expect(budgetLevel(270, 300)).toBe('warning');
     expect(budgetLevel(300, 300)).toBe('warning');
     expect(budgetLevel(301, 300)).toBe('over');
+  });
+});
+
+describe('categories', () => {
+  const mine: CategoryDef[] = [...DEFAULT_CATEGORIES, { id: 'pets', kind: 'expense', label: 'Pets', emoji: '🐶', color: '#16A34A' }];
+
+  it('lists the categories for each entry type with Other last', () => {
+    expect(categoriesFor('expense', mine)).toEqual(['food', 'travel', 'shopping', 'bills', 'fun', 'pets', 'other']);
+    expect(categoriesFor('income', mine)).toEqual(['salary', 'freelance', 'gift', 'other_income']);
+    expect(categoriesFor('transfer', mine)).toEqual(['transfer']);
+  });
+
+  it('describes fixed, custom and unknown categories', () => {
+    expect(categoryInfo('pets', mine)).toMatchObject({ label: 'Pets', emoji: '🐶' });
+    expect(categoryInfo('transfer', mine).label).toBe('Transfer');
+    expect(categoryInfo('ghost', mine).label).toBe('Other');
+  });
+
+  it('gives data from before custom categories the built-in ones and leaves valid entries alone', () => {
+    const old: Expense[] = [
+      { id: 'a', amount: 1, category: 'food', note: '', date: '2026-12-01', createdAt: 1 },
+      { id: 'b', kind: 'income', amount: 2, category: 'salary', note: '', date: '2026-12-01', createdAt: 2 },
+    ];
+    const m = migrateCategories(old, undefined);
+    expect(m.categories).toEqual(DEFAULT_CATEGORIES);
+    expect(m.entries).toBe(old);
+  });
+
+  it('moves entries in a missing category to the Other of their type', () => {
+    const m = migrateCategories(
+      [
+        { kind: 'expense' as const, category: 'gone' },
+        { kind: 'income' as const, category: 'gone' },
+        { kind: 'transfer' as const, category: 'food' },
+      ],
+      mine,
+    );
+    expect(m.entries.map((e) => e.category)).toEqual(['other', 'other_income', 'transfer']);
+  });
+
+  it('picks an unused color for a new category', () => {
+    const used = new Set(mine.filter((c) => c.kind === 'expense').map((c) => c.color));
+    expect(used.has(nextCategoryColor('expense', mine))).toBe(false);
   });
 });

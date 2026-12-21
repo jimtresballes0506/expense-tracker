@@ -7,7 +7,6 @@ import { Icon } from '../../components/Icon';
 import { Card, CategoryBadge, IconButton, ProgressBar } from '../../components/ui';
 import {
   accountBalance,
-  CATEGORY_INFO,
   dayLabel,
   daysLeftInMonth,
   formatMoney,
@@ -26,7 +25,7 @@ import { radius, space, type, useColors } from '../../theme';
 
 export default function HomeScreen() {
   const c = useColors();
-  const { expenses, accounts, monthlyBudget, currencySymbol: sym } = useStore();
+  const { expenses, accounts, monthlyBudget, currencySymbol: sym, categoryInfo } = useStore();
   const monthKey = toMonthKey(new Date());
   const balance = useMemo(() => accounts.reduce((t, a) => t + accountBalance(a, expenses), 0), [accounts, expenses]);
   const accountNameById = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
@@ -36,8 +35,8 @@ export default function HomeScreen() {
       : isTransfer(e)
       ? `${accountNameById.get(e.accountId ?? '') ?? '?'} → ${accountNameById.get(e.toAccountId ?? '') ?? '?'}`
       : accounts.length > 1
-        ? `${CATEGORY_INFO[e.category].label} · ${accountNameById.get(e.accountId ?? '') ?? ''}`
-        : CATEGORY_INFO[e.category].label;
+        ? `${categoryInfo(e.category).label} · ${accountNameById.get(e.accountId ?? '') ?? ''}`
+        : categoryInfo(e.category).label;
     return e.recurringId ? `${base} · 🔁` : base;
   };
 
@@ -154,7 +153,7 @@ export default function HomeScreen() {
             <CategoryBadge category={item.category} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={[type.titleMd, { color: c.onSurface }]}>
-                {item.note || CATEGORY_INFO[item.category].label}
+                {item.note || categoryInfo(item.category).label}
               </Text>
               <Text numberOfLines={1} style={[type.labelMd, { color: c.onSurfaceVariant }]}>
                 {subtitle(item)}

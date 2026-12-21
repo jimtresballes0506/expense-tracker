@@ -5,22 +5,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '../../components/Icon';
 import { Card, CategoryBadge, ProgressBar } from '../../components/ui';
-import { budgetLevel, CATEGORIES, CATEGORY_INFO, formatMoney, spendingOf, sum, toMonthKey } from '../../data';
+import { budgetLevel, categoriesFor, formatMoney, spendingOf, sum, toMonthKey } from '../../data';
 import { useStore } from '../../store';
 import { space, type, useColors } from '../../theme';
 
 export default function BudgetsScreen() {
   const c = useColors();
-  const { expenses, monthlyBudget, categoryBudgets, currencySymbol: sym } = useStore();
+  const { expenses, monthlyBudget, categoryBudgets, currencySymbol: sym, categories, categoryInfo } = useStore();
   const monthKey = toMonthKey(new Date());
+  const spendingCategories = useMemo(() => categoriesFor('expense', categories), [categories]);
 
   const spentBy = useMemo(() => {
     const inMonth = spendingOf(expenses.filter((e) => e.date.startsWith(monthKey)));
     return {
       total: sum(inMonth),
-      ...Object.fromEntries(CATEGORIES.map((cat) => [cat, sum(inMonth.filter((e) => e.category === cat))])),
+      ...Object.fromEntries(spendingCategories.map((cat) => [cat, sum(inMonth.filter((e) => e.category === cat))])),
     } as Record<string, number>;
-  }, [expenses, monthKey]);
+  }, [expenses, monthKey, spendingCategories]);
 
   const edit = (key: string) => router.push({ pathname: '/budget', params: { key } });
 
@@ -46,9 +47,14 @@ export default function BudgetsScreen() {
           </Card>
         </Pressable>
 
-        <Text style={[type.titleMd, { color: c.onSurface, marginTop: space.xxl, marginBottom: space.md }]}>Categories</Text>
+        <View style={[styles.between, { marginTop: space.xxl, marginBottom: space.md }]}>
+          <Text style={[type.titleMd, { color: c.onSurface }]}>Categories</Text>
+          <Pressable onPress={() => router.push('/categories')} hitSlop={8} accessibilityRole="button">
+            <Text style={[type.labelLg, { color: c.primary }]}>Edit categories</Text>
+          </Pressable>
+        </View>
         <Card>
-          {CATEGORIES.map((cat, i) => {
+          {spendingCategories.map((cat, i) => {
             const spent = spentBy[cat];
             const budget = categoryBudgets[cat];
             const over = budget != null && budgetLevel(spent, budget) === 'over';
@@ -66,7 +72,7 @@ export default function BudgetsScreen() {
                 <View style={{ flex: 1, gap: space.sm }}>
                   <View style={styles.between}>
                     <View>
-                      <Text style={[type.titleMd, { color: c.onSurface }]}>{CATEGORY_INFO[cat].label}</Text>
+                      <Text style={[type.titleMd, { color: c.onSurface }]}>{categoryInfo(cat).label}</Text>
                       {over && (
                         <Text style={[type.labelMd, { color: c.error }]}>Over by {formatMoney(spent - budget, sym, true)}</Text>
                       )}

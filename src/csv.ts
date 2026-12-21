@@ -1,6 +1,19 @@
-import { categoriesFor, CATEGORY_INFO, type Account, type AccountType, type AnyCategory, type EntryKind, type Expense } from './data';
+import {
+  categoryInfo,
+  categoryKindOf,
+  fallbackCategory,
+  nextCategoryColor,
+  type Account,
+  type AccountType,
+  type CategoryDef,
+  type EntryKind,
+  type Expense,
+} from './data';
 
-/** A row read from a CSV file. Accounts are referenced by name ('' when the file has no account column). */
+/**
+ * A row read from a CSV file. Categories and accounts are referenced by name, as written in the file
+ * ('' when the file has no such column or the cell is empty).
+ */
 export type ImportedExpense = Omit<Expense, 'id' | 'createdAt' | 'accountId' | 'toAccountId'> & {
   account: string;
   toAccount: string;
@@ -11,12 +24,12 @@ const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` :
 export const kindOf = (e: Pick<Expense, 'kind'>): EntryKind => e.kind ?? 'expense';
 
 /** Same entry as an import row, so existing entries and imported rows can be compared. */
-export function toImported(e: Expense, accounts: Account[]): ImportedExpense {
+export function toImported(e: Expense, accounts: Account[], categories: CategoryDef[]): ImportedExpense {
   const name = (id?: string) => accounts.find((a) => a.id === id)?.name ?? '';
   return {
     kind: kindOf(e),
     date: e.date,
-    category: e.category,
+    category: categoryInfo(e.category, categories).label,
     note: e.note,
     amount: e.amount,
     account: name(e.accountId),
@@ -24,12 +37,12 @@ export function toImported(e: Expense, accounts: Account[]): ImportedExpense {
   };
 }
 
-export function toCsv(expenses: Expense[], accounts: Account[], currency: string) {
+export function toCsv(expenses: Expense[], accounts: Account[], categories: CategoryDef[], currency: string) {
   const rows = [...expenses]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
     .map((e) => {
-      const r = toImported(e, accounts);
-      return [r.date, r.kind, CATEGORY_INFO[r.category].label, cell(r.note), r.amount.toFixed(2), cell(r.account), cell(r.toAccount)].join(
+      const r = toImported(e, accounts, categories);
+      return [r.date, r.kind, cell(r.category), cell(r.note), r.amount.toFixed(2), cell(r.account), cell(r.toAccount)].join(
         ',',
       );
     });
@@ -65,14 +78,6 @@ function parseRows(text: string): string[][] {
   if (field !== '' || row.length) rows.push([...row, field]);
   return rows.filter((r) => r.some((f) => f.trim() !== ''));
 }
-
-const categoryFrom = (kind: EntryKind, value: string): AnyCategory => {
-  const v = value.trim().toLowerCase();
-  return (
-    categoriesFor(kind).find((c) => c === v || CATEGORY_INFO[c].label.toLowerCase() === v) ??
-    (kind === 'income' ? 'other_income' : kind === 'transfer' || kind === 'adjustment' ? kind : 'other')
-  );
-};
 
 const kindFrom = (value: string): EntryKind => {
   const v = value.trim().toLowerCase();
@@ -114,7 +119,7 @@ export function parseCsv(text: string): { expenses: ImportedExpense[]; invalid: 
       kind,
       date,
       amount: Math.round(amount * 100) / 100,
-      category: categoryFrom(kind, get(r, iCat)),
+      category: get(r, iCat),
       note: get(r, iNote),
       account,
       toAccount,
@@ -123,9 +128,15 @@ export function parseCsv(text: string): { expenses: ImportedExpense[]; invalid: 
   return { expenses, invalid };
 }
 
-/** Identity used to skip duplicates on import. Account names compare case-insensitively. */
-export const expenseKey = (e: ImportedExpense) =>
-  [kindOf(e), e.date, e.category, e.note, e.amount.toFixed(2), e.account.toLowerCase(), e.toAccount.toLowerCase()].join('|');
+/**
+ * Identity used to skip duplicates on import. Category and account names compare case-insensitively;
+ * transfers and adjustments have a fixed category, so theirs is ignored.
+ */
+export const expenseKey = (e: ImportedExpense) => {
+  const kind = kindOf(e);
+  const category = kind === 'transfer' || kind === 'adjustment' ? '' : e.category.toLowerCase();
+  return [kind, e.date, category, e.note, e.amount.toFixed(2), e.account.toLowerCase(), e.toAccount.toLowerCase()].join('|');
+};
 
 const newImportId = (now: number, n: number) => `${now.toString(36)}-${n}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -138,11 +149,20 @@ const guessAccountType = (name: string): AccountType => {
 
 /**
  * Works out what an import adds. Rows without an account go to `fallbackAccountId`; account names that don't
- * exist yet become new accounts with a 0 starting balance. Rows matching an existing entry are skipped.
+ * exist yet become new accounts with a 0 starting balance. Rows without a category go to Other; category
+ * names that don't exist yet become new categories. Rows matching an existing entry are skipped.
  */
-export function planImport(rows: ImportedExpense[], existing: Expense[], currentAccounts: Account[], fallbackAccountId: string) {
+export function planImport(
+  rows: ImportedExpense[],
+  existing: Expense[],
+  currentAccounts: Account[],
+  currentCategories: CategoryDef[],
+  fallbackAccountId: string,
+) {
   const accounts = [...currentAccounts];
   const newAccounts: string[] = [];
+  const categories = [...currentCategories];
+  const newCategories: string[] = [];
   const fallbackName = (accounts.find((a) => a.id === fallbackAccountId) ?? accounts[0]).name;
   const now = Date.now();
   const resolve = (name: string): Account => {
@@ -155,16 +175,36 @@ export function planImport(rows: ImportedExpense[], existing: Expense[], current
     return created;
   };
 
-  const seen = new Set(existing.map((e) => expenseKey(toImported(e, currentAccounts))));
+  const resolveCategory = (kind: EntryKind, name: string): string => {
+    if (kind === 'transfer' || kind === 'adjustment' || !name) return fallbackCategory(kind);
+    const ck = categoryKindOf(kind);
+    const found = categories.find((c) => c.kind === ck && (c.label.toLowerCase() === name.toLowerCase() || c.id === name));
+    if (found) return found.id;
+    const created: CategoryDef = { id: newImportId(now, 500 + categories.length), kind: ck, label: name, emoji: '🏷️', color: nextCategoryColor(ck, categories) };
+    categories.push(created);
+    newCategories.push(name);
+    return created.id;
+  };
+
+  const seen = new Set(existing.map((e) => expenseKey(toImported(e, currentAccounts, currentCategories))));
   const added: Expense[] = [];
   for (const row of rows) {
+    const kind = kindOf(row);
     const from = resolve(row.account);
-    const to = row.kind === 'transfer' ? resolve(row.toAccount) : undefined;
-    const key = expenseKey({ ...row, account: from.name, toAccount: to?.name ?? '' });
+    const to = kind === 'transfer' ? resolve(row.toAccount) : undefined;
+    const category = resolveCategory(kind, row.category);
+    const key = expenseKey({ ...row, category: categoryInfo(category, categories).label, account: from.name, toAccount: to?.name ?? '' });
     if (seen.has(key)) continue;
     seen.add(key);
     const { account: _account, toAccount: _toAccount, ...fields } = row;
-    added.push({ ...fields, accountId: from.id, ...(to ? { toAccountId: to.id } : {}), id: newImportId(now, added.length + 1000), createdAt: now });
+    added.push({
+      ...fields,
+      category,
+      accountId: from.id,
+      ...(to ? { toAccountId: to.id } : {}),
+      id: newImportId(now, added.length + 1000),
+      createdAt: now,
+    });
   }
-  return { added, accounts, newAccounts, duplicates: rows.length - added.length };
+  return { added, accounts, newAccounts, categories, newCategories, duplicates: rows.length - added.length };
 }

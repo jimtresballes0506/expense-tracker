@@ -7,12 +7,18 @@ import { planImport, type ImportedExpense } from './csv';
 import { nextOccurrence, runDueRules, type Frequency } from './recurring';
 import {
   accountBalance,
+  categoryInfo,
   CURRENCIES,
+  DEFAULT_CATEGORIES,
   defaultAccount,
   migrateAccounts,
+  migrateCategories,
+  OTHER_CATEGORY,
   toDateKey,
   type AccountType,
   type Category,
+  type CategoryDef,
+  type CategoryInfo,
   type CurrencyCode,
   type Expense,
   type ThemePref,
@@ -30,6 +36,7 @@ const initialState: State = {
   lastAccountId: null,
   monthlyBudget: null,
   categoryBudgets: {},
+  categories: DEFAULT_CATEGORIES,
   currency: 'PHP',
   theme: 'system',
   recurring: [],
@@ -43,16 +50,32 @@ function applyDueRules(s: State): State {
   return rules === s.recurring && added.length === 0 ? s : { ...s, recurring: rules, expenses: [...added, ...s.expenses] };
 }
 
+/**
+ * Brings saved or restored data up to date: data from before accounts existed gets a Cash account, data from
+ * before custom categories existed gets the built-in ones, and entries pointing at a missing account or
+ * category are moved to the first account / Other.
+ */
+function normalize(s: State): State {
+  const withAccounts = { ...s, ...migrateAccounts(s.expenses, s.accounts) };
+  const { categories, entries: expenses } = migrateCategories(withAccounts.expenses, s.categories);
+  const templates = migrateCategories(
+    s.recurring.map((r) => r.template),
+    categories,
+  ).entries;
+  return { ...withAccounts, categories, expenses, recurring: s.recurring.map((r, i) => ({ ...r, template: templates[i] })) };
+}
+
 function loadState(): State {
   try {
     const raw = Storage.getItemSync(STORAGE_KEY);
     if (!raw) return initialState;
-    const saved = { ...initialState, ...(JSON.parse(raw) as Partial<State>) };
-    return applyDueRules({ ...saved, ...migrateAccounts(saved.expenses, saved.accounts) });
+    return applyDueRules(normalize({ ...initialState, ...(JSON.parse(raw) as Partial<State>) }));
   } catch {
     return initialState;
   }
 }
+
+export type CategoryInput = Omit<CategoryDef, 'id'> & { id?: string };
 
 export type AccountInput = { id?: string; name: string; type: AccountType; startingBalance: number };
 
@@ -71,7 +94,7 @@ type Store = State & {
    * Adds entries, skipping any that match an existing one. Rows without an account go to the default
    * account; account names that don't exist yet are created with a 0 starting balance.
    */
-  importExpenses: (expenses: ImportedExpense[]) => { added: number; duplicates: number; newAccounts: string[] };
+  importExpenses: (expenses: ImportedExpense[]) => { added: number; duplicates: number; newAccounts: string[]; newCategories: string[] };
   /** Everything as a full backup file (JSON). */
   exportBackup: () => string;
   /** Replaces all data with a validated backup. */
@@ -86,6 +109,15 @@ type Store = State & {
   deleteAccount: (id: string) => 'deleted' | 'in-use' | 'last';
   setMonthlyBudget: (amount: number | null) => void;
   setCategoryBudget: (category: Category, amount: number | null) => void;
+  /** Name, emoji and color of any entry's category. */
+  categoryInfo: (id: string) => CategoryInfo;
+  /** Adds or edits a category. Names must be unique among categories of the same type. */
+  saveCategory: (category: CategoryInput) => 'saved' | 'duplicate' | 'empty';
+  /**
+   * Deletes a category: its entries and recurring entries move to Other and its budget is removed.
+   * Other itself can't be deleted.
+   */
+  deleteCategory: (id: string) => 'deleted' | 'protected';
   setCurrency: (currency: CurrencyCode) => void;
   setTheme: (theme: ThemePref) => void;
 };
@@ -220,18 +252,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const saveCategory = useCallback<Store['saveCategory']>(
+    ({ id, ...fields }) => {
+      const label = fields.label.trim();
+      if (!label) return 'empty';
+      const kind = id ? (state.categories.find((c) => c.id === id)?.kind ?? fields.kind) : fields.kind;
+      if (state.categories.some((c) => c.id !== id && c.kind === kind && c.label.toLowerCase() === label.toLowerCase())) return 'duplicate';
+      setState((s) =>
+        id
+          ? // A category's type never changes: its entries must stay valid.
+            { ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, ...fields, kind: c.kind, label } : c)) }
+          : { ...s, categories: [...s.categories, { ...fields, label, id: newId() }] },
+      );
+      return 'saved';
+    },
+    [state.categories],
+  );
+
+  const deleteCategory = useCallback<Store['deleteCategory']>(
+    (id) => {
+      const cat = state.categories.find((c) => c.id === id);
+      if (!cat || OTHER_CATEGORY[cat.kind] === id) return 'protected';
+      const other = OTHER_CATEGORY[cat.kind];
+      setState((s) => {
+        const { [id]: _removed, ...categoryBudgets } = s.categoryBudgets;
+        return {
+          ...s,
+          categories: s.categories.filter((c) => c.id !== id),
+          categoryBudgets,
+          expenses: s.expenses.map((e) => (e.category === id ? { ...e, category: other } : e)),
+          recurring: s.recurring.map((r) => (r.template.category === id ? { ...r, template: { ...r.template, category: other } } : r)),
+        };
+      });
+      return 'deleted';
+    },
+    [state.categories],
+  );
+
+  const boundCategoryInfo = useCallback((id: string) => categoryInfo(id, state.categories), [state.categories]);
+
   const exportBackup = useCallback(() => serializeBackup(state), [state]);
   const restoreBackup = useCallback((data: SpendlyData) => {
-    setState(applyDueRules({ ...data, ...migrateAccounts(data.expenses, data.accounts) }));
+    setState(applyDueRules(normalize(data)));
   }, []);
 
   const importExpenses = useCallback<Store['importExpenses']>(
     (incoming) => {
-      const { added, accounts, newAccounts, duplicates } = planImport(incoming, state.expenses, state.accounts, defaultAccountId);
-      if (added.length || newAccounts.length) setState((s) => ({ ...s, accounts, expenses: [...added, ...s.expenses] }));
-      return { added: added.length, duplicates, newAccounts };
+      const { added, accounts, newAccounts, categories, newCategories, duplicates } = planImport(
+        incoming,
+        state.expenses,
+        state.accounts,
+        state.categories,
+        defaultAccountId,
+      );
+      if (added.length || newAccounts.length || newCategories.length) {
+        setState((s) => ({ ...s, accounts, categories, expenses: [...added, ...s.expenses] }));
+      }
+      return { added: added.length, duplicates, newAccounts, newCategories };
     },
-    [state.accounts, state.expenses, defaultAccountId],
+    [state.accounts, state.expenses, state.categories, defaultAccountId],
   );
 
   const setCurrency = useCallback((currency: CurrencyCode) => setState((s) => ({ ...s, currency })), []);
@@ -254,6 +333,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustBalance,
       setMonthlyBudget,
       setCategoryBudget,
+      categoryInfo: boundCategoryInfo,
+      saveCategory,
+      deleteCategory,
       setCurrency,
       setTheme,
     }),
@@ -272,6 +354,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustBalance,
       setMonthlyBudget,
       setCategoryBudget,
+      boundCategoryInfo,
+      saveCategory,
+      deleteCategory,
       setCurrency,
       setTheme,
     ],

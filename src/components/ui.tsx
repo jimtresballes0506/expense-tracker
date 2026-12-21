@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { budgetLevel, CATEGORY_INFO, formatMoney, type AnyCategory } from '../data';
+import { budgetLevel, formatMoney, type AnyCategory, type CategoryInfo } from '../data';
+import { useStore } from '../store';
 import { cardShadow, radius, space, type, useColors } from '../theme';
 import { Icon, type IconName } from './Icon';
 
@@ -38,20 +39,23 @@ export function ProgressBar({ spent, budget, height = 8 }: { spent: number; budg
   );
 }
 
-export function CategoryBadge({ category, size = 44 }: { category: AnyCategory; size?: number }) {
+/** A category's emoji on a faded circle of its color. Pass `info` to show one that isn't saved yet. */
+export function CategoryBadge({ category, info, size = 44 }: { category?: AnyCategory; info?: Pick<CategoryInfo, 'emoji' | 'color'>; size?: number }) {
   const c = useColors();
+  const { categoryInfo } = useStore();
+  const { emoji, color } = info ?? categoryInfo(category ?? '');
   return (
     <View
       style={{
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: c.cat[category],
+        backgroundColor: `${color}${c.categoryTint}`,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Text style={{ fontSize: size * 0.45 }}>{CATEGORY_INFO[category].emoji}</Text>
+      <Text style={{ fontSize: size * 0.45 }}>{emoji}</Text>
     </View>
   );
 }

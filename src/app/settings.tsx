@@ -25,8 +25,20 @@ const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ?
 
 export default function SettingsScreen() {
   const c = useColors();
-  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, recurring, importExpenses, exportBackup, restoreBackup } =
-    useStore();
+  const {
+    currency,
+    currencySymbol,
+    setCurrency,
+    theme,
+    setTheme,
+    expenses,
+    accounts,
+    categories,
+    recurring,
+    importExpenses,
+    exportBackup,
+    restoreBackup,
+  } = useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
   const lock = useLock();
 
@@ -72,7 +84,7 @@ export default function SettingsScreen() {
       }
       const file = new File(Paths.cache, `spendly-expenses-${toDateKey(new Date())}.csv`);
       file.create({ overwrite: true });
-      file.write(toCsv(expenses, accounts, currency));
+      file.write(toCsv(expenses, accounts, categories, currency));
       await Sharing.shareAsync(file.uri, {
         mimeType: 'text/csv',
         UTI: 'public.comma-separated-values-text',
@@ -151,12 +163,13 @@ export default function SettingsScreen() {
         Alert.alert('No expenses found', 'Choose a CSV file exported from Spendly.');
         return;
       }
-      const { added, duplicates, newAccounts } = importExpenses(rows);
+      const { added, duplicates, newAccounts, newCategories } = importExpenses(rows);
       const notes = [
         duplicates > 0 && `${plural(duplicates, 'duplicate')} skipped`,
         invalid > 0 && `${plural(invalid, 'unreadable row')} skipped`,
         newAccounts.length > 0 &&
           `new ${newAccounts.length === 1 ? 'account' : 'accounts'} added: ${newAccounts.join(', ')} (set ${newAccounts.length === 1 ? 'its' : 'their'} starting balance in Accounts)`,
+        newCategories.length > 0 && `new ${newCategories.length === 1 ? 'category' : 'categories'} added: ${newCategories.join(', ')}`,
       ].filter(Boolean);
       Alert.alert(
         added > 0 ? `Imported ${added} ${added === 1 ? 'entry' : 'entries'}` : 'Nothing new to import',
@@ -237,7 +250,12 @@ export default function SettingsScreen() {
 
         <SectionLabel>Categories &amp; recurring</SectionLabel>
         <Card>
-          <Pressable style={styles.row} onPress={() => router.navigate('/budgets')}>
+          <Pressable style={styles.row} onPress={() => router.push('/categories')}>
+            <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Categories</Text>
+            <Text style={[type.bodyLg, { color: c.onSurfaceVariant }]}>{categories.length}</Text>
+            <Icon name="chevron_right" size={20} color={c.outline} />
+          </Pressable>
+          <Pressable style={[styles.row, divider]} onPress={() => router.navigate('/budgets')}>
             <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>Edit category budgets</Text>
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
