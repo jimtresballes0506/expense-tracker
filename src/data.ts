@@ -42,6 +42,8 @@ export type Expense = {
   accountId?: string;
   /** Transfers only: account the money went into. */
   toAccountId?: string;
+  /** Set on entries added by a recurring rule. */
+  recurringId?: string;
 };
 
 export const ACCOUNT_TYPES = ['bank', 'ewallet', 'cash'] as const;
