@@ -10,6 +10,7 @@ import {
   type Expense,
   type ThemePref,
 } from './data';
+import type { Goal } from './goals';
 import { FREQUENCIES, type RecurringRule } from './recurring';
 
 /** Everything Spendly stores. A full backup file contains exactly this. */
@@ -27,17 +28,21 @@ export type SpendlyData = {
   currency: CurrencyCode;
   theme: ThemePref;
   recurring: RecurringRule[];
+  goals: Goal[];
 };
 
 const FORMAT = 'spendly-backup';
-/** 2 added custom categories. Older versions of Spendly refuse version 2 files with "update the app". */
-const VERSION = 2;
+/**
+ * 2 added custom categories, 3 added savings goals. Older versions of Spendly refuse newer files with
+ * "update the app" instead of restoring them without the parts they don't know.
+ */
+const VERSION = 3;
 
 export function serializeBackup(data: SpendlyData, now = new Date()) {
   return JSON.stringify({ format: FORMAT, version: VERSION, exportedAt: now.toISOString(), data }, null, 1);
 }
 
-export type BackupSummary = { exportedAt: string; entries: number; accounts: number; recurring: number };
+export type BackupSummary = { exportedAt: string; entries: number; accounts: number; recurring: number; goals: number };
 
 const KINDS: EntryKind[] = ['expense', 'income', 'transfer', 'adjustment'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -117,6 +122,25 @@ export function parseBackup(text: string): { data: SpendlyData; summary: BackupS
     categories,
   ).entries;
 
+  // Backups from before goals have none.
+  const goals = d.goals ?? [];
+  if (!Array.isArray(goals)) fail('goals');
+  const goalIds = new Set<string>();
+  goals.forEach((g, i) => {
+    const where = `goal ${i + 1}`;
+    if (!isObj(g) || !isStr(g.id) || !g.id || goalIds.has(g.id) || !isNum(g.createdAt)) fail(where);
+    if (!isStr(g.name) || !g.name.trim() || !isStr(g.emoji) || !isStr(g.color)) fail(where);
+    if (!isNum(g.target) || g.target <= 0) fail(`${where}: target`);
+    if (g.deadline !== null && !isDate(g.deadline)) fail(`${where}: deadline`);
+    if (!Array.isArray(g.deposits)) fail(`${where}: deposits`);
+    g.deposits.forEach((dep, j) => {
+      if (!isObj(dep) || !isStr(dep.id) || !isNum(dep.amount) || !isDate(dep.date) || !isStr(dep.note) || !isNum(dep.createdAt)) {
+        fail(`${where}: deposit ${j + 1}`);
+      }
+    });
+    goalIds.add(g.id);
+  });
+
   const budgets = isObj(d.categoryBudgets) ? d.categoryBudgets : {};
   const categoryBudgets: Partial<Record<Category, number>> = {};
   for (const cat of categories) {
@@ -132,6 +156,7 @@ export function parseBackup(text: string): { data: SpendlyData; summary: BackupS
     monthlyBudget: isNum(d.monthlyBudget) && d.monthlyBudget > 0 ? d.monthlyBudget : null,
     categoryBudgets,
     categories,
+    goals: goals as Goal[],
     currency: CURRENCIES.some((c) => c.code === d.currency) ? (d.currency as CurrencyCode) : 'PHP',
     theme: d.theme === 'light' || d.theme === 'dark' ? d.theme : 'system',
   };
@@ -142,6 +167,7 @@ export function parseBackup(text: string): { data: SpendlyData; summary: BackupS
       entries: data.expenses.length,
       accounts: data.accounts.length,
       recurring: data.recurring.length,
+      goals: data.goals.length,
     },
   };
 }

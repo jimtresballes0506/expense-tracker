@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { AppState } from 'react-native';
 
 import { serializeBackup, type SpendlyData } from './backup';
+import type { Goal } from './goals';
 import { planImport, type ImportedExpense } from './csv';
 import { nextOccurrence, runDueRules, type Frequency } from './recurring';
 import {
@@ -37,6 +38,7 @@ const initialState: State = {
   monthlyBudget: null,
   categoryBudgets: {},
   categories: DEFAULT_CATEGORIES,
+  goals: [],
   currency: 'PHP',
   theme: 'system',
   recurring: [],
@@ -62,7 +64,13 @@ function normalize(s: State): State {
     s.recurring.map((r) => r.template),
     categories,
   ).entries;
-  return { ...withAccounts, categories, expenses, recurring: s.recurring.map((r, i) => ({ ...r, template: templates[i] })) };
+  return {
+    ...withAccounts,
+    categories,
+    expenses,
+    recurring: s.recurring.map((r, i) => ({ ...r, template: templates[i] })),
+    goals: s.goals ?? [],
+  };
 }
 
 function loadState(): State {
@@ -76,6 +84,7 @@ function loadState(): State {
 }
 
 export type CategoryInput = Omit<CategoryDef, 'id'> & { id?: string };
+export type GoalInput = Pick<Goal, 'name' | 'emoji' | 'color' | 'target' | 'deadline'> & { id?: string };
 
 export type AccountInput = { id?: string; name: string; type: AccountType; startingBalance: number };
 
@@ -118,6 +127,12 @@ type Store = State & {
    * Other itself can't be deleted.
    */
   deleteCategory: (id: string) => 'deleted' | 'protected';
+  /** Adds or edits a savings goal (its deposits are kept when editing). */
+  saveGoal: (goal: GoalInput) => void;
+  deleteGoal: (id: string) => void;
+  /** Records money set aside for a goal (positive) or taken out (negative). Account balances don't change. */
+  addGoalDeposit: (goalId: string, deposit: { amount: number; date: string; note: string }) => void;
+  deleteGoalDeposit: (goalId: string, depositId: string) => void;
   setCurrency: (currency: CurrencyCode) => void;
   setTheme: (theme: ThemePref) => void;
 };
@@ -289,6 +304,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [state.categories],
   );
 
+  const saveGoal = useCallback<Store['saveGoal']>(({ id, ...fields }) => {
+    setState((s) =>
+      id
+        ? { ...s, goals: s.goals.map((g) => (g.id === id ? { ...g, ...fields } : g)) }
+        : { ...s, goals: [...s.goals, { ...fields, id: newId(), deposits: [], createdAt: Date.now() }] },
+    );
+  }, []);
+
+  const deleteGoal = useCallback((id: string) => {
+    setState((s) => ({ ...s, goals: s.goals.filter((g) => g.id !== id) }));
+  }, []);
+
+  const addGoalDeposit = useCallback<Store['addGoalDeposit']>((goalId, deposit) => {
+    setState((s) => ({
+      ...s,
+      goals: s.goals.map((g) =>
+        g.id === goalId ? { ...g, deposits: [{ ...deposit, id: newId(), createdAt: Date.now() }, ...g.deposits] } : g,
+      ),
+    }));
+  }, []);
+
+  const deleteGoalDeposit = useCallback((goalId: string, depositId: string) => {
+    setState((s) => ({
+      ...s,
+      goals: s.goals.map((g) => (g.id === goalId ? { ...g, deposits: g.deposits.filter((d) => d.id !== depositId) } : g)),
+    }));
+  }, []);
+
   const boundCategoryInfo = useCallback((id: string) => categoryInfo(id, state.categories), [state.categories]);
 
   const exportBackup = useCallback(() => serializeBackup(state), [state]);
@@ -336,6 +379,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       categoryInfo: boundCategoryInfo,
       saveCategory,
       deleteCategory,
+      saveGoal,
+      deleteGoal,
+      addGoalDeposit,
+      deleteGoalDeposit,
       setCurrency,
       setTheme,
     }),
@@ -357,6 +404,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       boundCategoryInfo,
       saveCategory,
       deleteCategory,
+      saveGoal,
+      deleteGoal,
+      addGoalDeposit,
+      deleteGoalDeposit,
       setCurrency,
       setTheme,
     ],

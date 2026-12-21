@@ -16,6 +16,21 @@ const data: SpendlyData = {
   monthlyBudget: 12000,
   categoryBudgets: { food: 3000, bills: 5000, pets: 800 },
   categories: [...DEFAULT_CATEGORIES, { id: 'pets', kind: 'expense', label: 'Pets', emoji: '🐶', color: '#16A34A' }],
+  goals: [
+    {
+      id: 'g1',
+      name: 'Emergency fund',
+      emoji: '🛡️',
+      color: '#0F766E',
+      target: 50000,
+      deadline: '2027-06-30',
+      deposits: [
+        { id: 'd1', amount: 5000, date: '2026-12-01', note: 'Start', createdAt: 1 },
+        { id: 'd2', amount: -500, date: '2026-12-10', note: '', createdAt: 2 },
+      ],
+      createdAt: 1,
+    },
+  ],
   currency: 'PHP',
   theme: 'dark',
   recurring: [
@@ -44,7 +59,7 @@ describe('full backup', () => {
   it('restores exactly what was saved', () => {
     const { data: restored, summary } = parseBackup(text);
     expect(restored).toEqual(data);
-    expect(summary).toEqual({ exportedAt: '2026-12-21T07:00:00.000Z', entries: 4, accounts: 2, recurring: 1 });
+    expect(summary).toEqual({ exportedAt: '2026-12-21T07:00:00.000Z', entries: 4, accounts: 2, recurring: 1, goals: 1 });
   });
 
   it('restores custom categories and the entries and budgets that use them', () => {
@@ -53,6 +68,17 @@ describe('full backup', () => {
     expect(restored.expenses[2].category).toBe('pets');
     expect(restored.categories.find((c) => c.id === 'pets')?.label).toBe('Pets');
     expect(restored.categoryBudgets.pets).toBe(800);
+  });
+
+  it('accepts version 2 backups (before savings goals) with no goals', () => {
+    const v2 = parseBackup(
+      mutate((f) => {
+        f.version = 2;
+        delete f.data.goals;
+      }),
+    );
+    expect(v2.data.goals).toEqual([]);
+    expect(v2.summary.goals).toBe(0);
   });
 
   it('accepts version 1 backups (before custom categories) with the built-in categories', () => {
@@ -99,6 +125,9 @@ describe('full backup', () => {
     ['a category with no name', mutate((f) => (f.data.categories[0].label = ' ')), /category 1/],
     ['two categories with the same id', mutate((f) => (f.data.categories[1].id = 'food')), /category 2/],
     ['a category of unknown type', mutate((f) => (f.data.categories[0].kind = 'transfer')), /category 1: type/],
+    ['a goal without a target', mutate((f) => (f.data.goals[0].target = 0)), /goal 1: target/],
+    ['a goal with a bad deadline', mutate((f) => (f.data.goals[0].deadline = 'soon')), /goal 1: deadline/],
+    ['a goal deposit without an amount', mutate((f) => delete f.data.goals[0].deposits[1].amount), /goal 1: deposit 2/],
   ])('rejects %s', (_label, input, message) => {
     expect(() => parseBackup(input)).toThrow(message);
   });

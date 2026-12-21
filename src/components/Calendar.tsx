@@ -7,11 +7,22 @@ import { Icon } from './Icon';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-/** Month grid for picking a day. Days after `maxDate` (YYYY-MM-DD) can't be picked. */
-export function Calendar({ value, onChange, maxDate }: { value: string; onChange: (date: string) => void; maxDate: string }) {
+/** Month grid for picking a day. Days before `minDate` or after `maxDate` (YYYY-MM-DD) can't be picked. */
+export function Calendar({
+  value,
+  onChange,
+  minDate,
+  maxDate,
+}: {
+  value: string;
+  onChange: (date: string) => void;
+  minDate?: string;
+  maxDate?: string;
+}) {
   const c = useColors();
   const [month, setMonth] = useState(value.slice(0, 7));
-  const maxMonth = maxDate.slice(0, 7);
+  const todayKey = toDateKey(new Date());
+  const canPickToday = (!minDate || todayKey >= minDate) && (!maxDate || todayKey <= maxDate);
 
   const first = parseDateKey(`${month}-01`);
   const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -37,9 +48,9 @@ export function Calendar({ value, onChange, maxDate }: { value: string; onChange
   return (
     <View style={styles.wrap}>
       <View style={styles.header}>
-        {navButton(-1, false)}
+        {navButton(-1, !!minDate && month <= minDate.slice(0, 7))}
         <Text style={[type.titleMd, { color: c.onSurface }]}>{monthTitle(month)}</Text>
-        {navButton(1, month >= maxMonth)}
+        {navButton(1, !!maxDate && month >= maxDate.slice(0, 7))}
       </View>
 
       <View style={styles.grid}>
@@ -51,15 +62,15 @@ export function Calendar({ value, onChange, maxDate }: { value: string; onChange
         {cells.map((day, i) => {
           if (!day) return <View key={`e${i}`} style={styles.cell} />;
           const selected = day === value;
-          const future = day > maxDate;
-          const today = day === maxDate;
+          const blocked = (!!maxDate && day > maxDate) || (!!minDate && day < minDate);
+          const today = day === todayKey;
           return (
             <Pressable
               key={day}
-              disabled={future}
+              disabled={blocked}
               onPress={() => onChange(day)}
               accessibilityRole="button"
-              accessibilityState={{ selected, disabled: future }}
+              accessibilityState={{ selected, disabled: blocked }}
               accessibilityLabel={day}
               style={styles.cell}
             >
@@ -73,7 +84,7 @@ export function Calendar({ value, onChange, maxDate }: { value: string; onChange
                 <Text
                   style={[
                     type.bodyMd,
-                    { color: selected ? c.onPrimary : future ? c.outline : c.onSurface },
+                    { color: selected ? c.onPrimary : blocked ? c.outline : c.onSurface },
                     (selected || today) && { fontFamily: type.labelLg.fontFamily },
                   ]}
                 >
@@ -85,11 +96,11 @@ export function Calendar({ value, onChange, maxDate }: { value: string; onChange
         })}
       </View>
 
-      {value !== maxDate ? (
+      {value !== todayKey && canPickToday ? (
         <Pressable
           onPress={() => {
-            setMonth(maxMonth);
-            onChange(maxDate);
+            setMonth(todayKey.slice(0, 7));
+            onChange(todayKey);
           }}
           hitSlop={6}
           style={styles.todayLink}
