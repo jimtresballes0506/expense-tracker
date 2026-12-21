@@ -35,7 +35,13 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow $(PRODUCT_NAME) to use Face ID to unlock your finances."
+        }
+      ]
     ],
     "scheme": "spendly",
     "extra": {

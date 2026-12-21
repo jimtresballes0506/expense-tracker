@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { LockProvider } from '../lock';
 import { StoreProvider, useStore } from '../store';
 import { darkColors, lightColors, ThemeContext, useColors } from '../theme';
 
@@ -51,7 +52,9 @@ export default function RootLayout() {
   return (
     <StoreProvider>
       <ThemedRoot>
-        <AppStack />
+        <LockProvider>
+          <AppStack />
+        </LockProvider>
       </ThemedRoot>
     </StoreProvider>
   );
