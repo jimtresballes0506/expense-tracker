@@ -13,6 +13,7 @@ import {
   formatMoney,
   monthTitle,
   incomeOf,
+  isAdjustment,
   isIncome,
   isTransfer,
   spendingOf,
@@ -30,7 +31,9 @@ export default function HomeScreen() {
   const balance = useMemo(() => accounts.reduce((t, a) => t + accountBalance(a, expenses), 0), [accounts, expenses]);
   const accountNameById = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
   const subtitle = (e: Expense) => {
-    const base = isTransfer(e)
+    const base = isAdjustment(e)
+      ? (accountNameById.get(e.accountId ?? '') ?? '')
+      : isTransfer(e)
       ? `${accountNameById.get(e.accountId ?? '') ?? '?'} → ${accountNameById.get(e.toAccountId ?? '') ?? '?'}`
       : accounts.length > 1
         ? `${CATEGORY_INFO[e.category].label} · ${accountNameById.get(e.accountId ?? '') ?? ''}`
@@ -135,7 +138,11 @@ export default function HomeScreen() {
         )}
         renderItem={({ item, index, section }) => (
           <Pressable
-            onPress={() => router.push({ pathname: '/add', params: { id: item.id } })}
+            onPress={() =>
+              isAdjustment(item)
+                ? router.push({ pathname: '/account-detail', params: { id: item.accountId ?? '' } })
+                : router.push({ pathname: '/add', params: { id: item.id } })
+            }
             style={({ pressed }) => [
               styles.row,
               { backgroundColor: pressed ? c.surfaceContainer : c.surface },
@@ -157,12 +164,12 @@ export default function HomeScreen() {
               style={[
                 type.titleMd,
                 {
-                  color: isIncome(item) ? c.primary : isTransfer(item) ? c.onSurfaceVariant : c.onSurface,
+                  color: isIncome(item) ? c.primary : isTransfer(item) || isAdjustment(item) ? c.onSurfaceVariant : c.onSurface,
                   fontVariant: ['tabular-nums'],
                 },
               ]}
             >
-              {isIncome(item) ? '+' : ''}
+              {isIncome(item) || (isAdjustment(item) && item.amount > 0) ? '+' : ''}
               {formatMoney(item.amount, sym)}
             </Text>
           </Pressable>

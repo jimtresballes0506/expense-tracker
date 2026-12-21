@@ -31,6 +31,8 @@ function AppStack() {
       <Stack.Screen name="budget" options={{ presentation: 'modal' }} />
       <Stack.Screen name="account" options={{ presentation: 'modal' }} />
       <Stack.Screen name="recurring" />
+      <Stack.Screen name="account-detail" />
+      <Stack.Screen name="adjust-balance" options={{ presentation: 'modal' }} />
       <Stack.Screen name="recurring-edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="settings" />
     </Stack>

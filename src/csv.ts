@@ -70,13 +70,13 @@ const categoryFrom = (kind: EntryKind, value: string): AnyCategory => {
   const v = value.trim().toLowerCase();
   return (
     categoriesFor(kind).find((c) => c === v || CATEGORY_INFO[c].label.toLowerCase() === v) ??
-    (kind === 'income' ? 'other_income' : kind === 'transfer' ? 'transfer' : 'other')
+    (kind === 'income' ? 'other_income' : kind === 'transfer' || kind === 'adjustment' ? kind : 'other')
   );
 };
 
 const kindFrom = (value: string): EntryKind => {
   const v = value.trim().toLowerCase();
-  return v === 'income' || v === 'transfer' ? v : 'expense';
+  return v === 'income' || v === 'transfer' || v === 'adjustment' ? v : 'expense';
 };
 
 /** Parses a Spendly CSV export. Rows with a bad date or amount, or transfers missing an account, are counted as invalid. */
@@ -104,7 +104,9 @@ export function parseCsv(text: string): { expenses: ImportedExpense[]; invalid: 
     const account = get(r, iAccount);
     const toAccount = kind === 'transfer' ? get(r, iToAccount) : '';
     const badTransfer = kind === 'transfer' && (!account || !toAccount || account.toLowerCase() === toAccount.toLowerCase());
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(amount) || amount <= 0 || badTransfer) {
+    // Adjustments may be negative (the real balance was lower); everything else must be positive.
+    const badAmount = !Number.isFinite(amount) || (kind === 'adjustment' ? amount === 0 : amount <= 0);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || badAmount || badTransfer) {
       invalid++;
       continue;
     }

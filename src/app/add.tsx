@@ -11,7 +11,12 @@ import { FREQUENCIES, FREQUENCY_LABEL, repeatHint, type Frequency } from '../rec
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
 
-const KIND_LABEL: Record<EntryKind, string> = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
+const KIND_LABEL: Record<EntryKind, string> = {
+  expense: 'Expense',
+  income: 'Income',
+  transfer: 'Transfer',
+  adjustment: 'Adjustment',
+};
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'backspace'] as const;
 
