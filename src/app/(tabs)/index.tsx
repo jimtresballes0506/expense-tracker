@@ -122,7 +122,7 @@ export default function HomeScreen() {
         ListHeaderComponent={summary}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Image source={require('../../../assets/empty-illustration.jpg')} style={styles.emptyImage} />
+            <Image source={require('../../../assets/empty-illustration.png')} style={styles.emptyImage} />
             <Text style={[type.titleLg, { color: c.onSurface }]}>No expenses yet</Text>
             <Text style={[type.bodyMd, { color: c.onSurfaceVariant }]}>Tap + to add your first one</Text>
           </View>
