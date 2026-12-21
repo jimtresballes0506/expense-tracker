@@ -18,20 +18,8 @@ export const lightColors = {
   error: '#DC2626',
   errorContainer: '#FFEDEA',
   onErrorContainer: '#410002',
-  cat: {
-    food: '#FFEEDE',
-    travel: '#EAF1FF',
-    shopping: '#D6F8F2',
-    bills: '#FFEDEA',
-    fun: '#F3E8FF',
-    other: '#F1F5F9',
-    salary: '#D6F8F2',
-    freelance: '#EAF1FF',
-    gift: '#F3E8FF',
-    other_income: '#F1F5F9',
-    transfer: '#F1F5F9',
-    adjustment: '#F1F5F9',
-  },
+  /** Opacity (hex) of a category's color behind its emoji. */
+  categoryTint: '29',
 };
 
 export type Colors = typeof lightColors;
@@ -53,20 +41,7 @@ export const darkColors: Colors = {
   error: '#F87171',
   errorContainer: '#3B1414',
   onErrorContainer: '#FFDAD6',
-  cat: {
-    food: '#3A2A10',
-    travel: '#1C2A44',
-    shopping: '#134E4A',
-    bills: '#3B1414',
-    fun: '#2E1F47',
-    other: '#1E293B',
-    salary: '#134E4A',
-    freelance: '#1C2A44',
-    gift: '#2E1F47',
-    other_income: '#1E293B',
-    transfer: '#1E293B',
-    adjustment: '#1E293B',
-  },
+  categoryTint: '4D',
 };
 
 export const ThemeContext = createContext<Colors>(lightColors);

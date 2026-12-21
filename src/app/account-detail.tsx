@@ -7,7 +7,6 @@ import { Card, CategoryBadge, IconButton } from '../components/ui';
 import {
   accountBalance,
   ACCOUNT_TYPE_INFO,
-  CATEGORY_INFO,
   dayLabel,
   effectOn,
   formatMoney,
@@ -24,7 +23,7 @@ type Row = { entry: Expense; effect: number; after: number };
 export default function AccountDetailScreen() {
   const c = useColors();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { accounts, expenses, currencySymbol: sym, deleteExpense } = useStore();
+  const { accounts, expenses, currencySymbol: sym, deleteExpense, categoryInfo } = useStore();
   const account = accounts.find((a) => a.id === id);
   const nameOf = (accountId?: string) => accounts.find((a) => a.id === accountId)?.name ?? '?';
 
@@ -65,7 +64,7 @@ export default function AccountDetailScreen() {
   const title = (e: Expense) => {
     if (isAdjustment(e)) return 'Balance adjustment';
     if (isTransfer(e)) return e.accountId === account.id ? `Transfer to ${nameOf(e.toAccountId)}` : `Transfer from ${nameOf(e.accountId)}`;
-    return e.note || CATEGORY_INFO[e.category].label;
+    return e.note || categoryInfo(e.category).label;
   };
 
   const open = (e: Expense) => {

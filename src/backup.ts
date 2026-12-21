@@ -1,10 +1,10 @@
 import {
   ACCOUNT_TYPES,
-  CATEGORIES,
-  CATEGORY_INFO,
   CURRENCIES,
+  migrateCategories,
   type Account,
   type Category,
+  type CategoryDef,
   type CurrencyCode,
   type EntryKind,
   type Expense,
@@ -20,14 +20,18 @@ export type SpendlyData = {
   lastAccountId: string | null;
   /** Overall monthly budget; null = not set */
   monthlyBudget: number | null;
+  /** Spending budgets by category id. */
   categoryBudgets: Partial<Record<Category, number>>;
+  /** Your expense and income categories (built-in and your own). */
+  categories: CategoryDef[];
   currency: CurrencyCode;
   theme: ThemePref;
   recurring: RecurringRule[];
 };
 
 const FORMAT = 'spendly-backup';
-const VERSION = 1;
+/** 2 added custom categories. Older versions of Spendly refuse version 2 files with "update the app". */
+const VERSION = 2;
 
 export function serializeBackup(data: SpendlyData, now = new Date()) {
   return JSON.stringify({ format: FORMAT, version: VERSION, exportedAt: now.toISOString(), data }, null, 1);
@@ -48,7 +52,8 @@ function fail(what: string): never {
 function checkEntryFields(e: Record<string, unknown>, where: string, accountIds: Set<string>) {
   if (e.kind !== undefined && !KINDS.includes(e.kind as EntryKind)) fail(`${where}: unknown type`);
   if (!isNum(e.amount)) fail(`${where}: amount`);
-  if (!isStr(e.category) || !(e.category in CATEGORY_INFO)) fail(`${where}: category`);
+  // Category ids are checked against the categories after parsing; unknown ones move to Other.
+  if (!isStr(e.category)) fail(`${where}: category`);
   if (!isStr(e.note)) fail(`${where}: note`);
   if (!isStr(e.accountId) || !accountIds.has(e.accountId)) fail(`${where}: account`);
   if (e.kind === 'transfer' && (!isStr(e.toAccountId) || !accountIds.has(e.toAccountId))) fail(`${where}: transfer account`);
@@ -91,17 +96,42 @@ export function parseBackup(text: string): { data: SpendlyData; summary: BackupS
     checkEntryFields(r.template, `recurring ${i + 1}`, accountIds);
   });
 
+  // Version 1 backups have no categories: they use the built-in ones.
+  let savedCategories: CategoryDef[] | undefined;
+  if (d.categories !== undefined) {
+    if (!Array.isArray(d.categories)) fail('categories');
+    const ids = new Set<string>();
+    d.categories.forEach((cat, i) => {
+      if (!isObj(cat) || !isStr(cat.id) || !cat.id || ids.has(cat.id) || cat.id === 'transfer' || cat.id === 'adjustment') {
+        fail(`category ${i + 1}`);
+      }
+      if (cat.kind !== 'expense' && cat.kind !== 'income') fail(`category ${i + 1}: type`);
+      if (!isStr(cat.label) || !cat.label.trim() || !isStr(cat.emoji) || !isStr(cat.color)) fail(`category ${i + 1}`);
+      ids.add(cat.id);
+    });
+    savedCategories = (d.categories as CategoryDef[]).map(({ id, kind, label, emoji, color }) => ({ id, kind, label, emoji, color }));
+  }
+  const { categories, entries: expenses } = migrateCategories(d.expenses as Expense[], savedCategories);
+  const templates = migrateCategories(
+    (recurring as RecurringRule[]).map((r) => r.template),
+    categories,
+  ).entries;
+
   const budgets = isObj(d.categoryBudgets) ? d.categoryBudgets : {};
   const categoryBudgets: Partial<Record<Category, number>> = {};
-  for (const cat of CATEGORIES) if (isNum(budgets[cat]) && budgets[cat] > 0) categoryBudgets[cat] = budgets[cat];
+  for (const cat of categories) {
+    const amount = budgets[cat.id];
+    if (cat.kind === 'expense' && isNum(amount) && amount > 0) categoryBudgets[cat.id] = amount;
+  }
 
   const data: SpendlyData = {
-    expenses: d.expenses as Expense[],
+    expenses,
     accounts: d.accounts as Account[],
-    recurring: (recurring as RecurringRule[]).map((r) => ({ ...r, paused: r.paused === true })),
+    recurring: (recurring as RecurringRule[]).map((r, i) => ({ ...r, template: templates[i], paused: r.paused === true })),
     lastAccountId: isStr(d.lastAccountId) && accountIds.has(d.lastAccountId) ? d.lastAccountId : null,
     monthlyBudget: isNum(d.monthlyBudget) && d.monthlyBudget > 0 ? d.monthlyBudget : null,
     categoryBudgets,
+    categories,
     currency: CURRENCIES.some((c) => c.code === d.currency) ? (d.currency as CurrencyCode) : 'PHP',
     theme: d.theme === 'light' || d.theme === 'dark' ? d.theme : 'system',
   };

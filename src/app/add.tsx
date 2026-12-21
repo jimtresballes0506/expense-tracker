@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Calendar } from '../components/Calendar';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/ui';
-import { ACCOUNT_TYPE_INFO, categoriesFor, CATEGORY_INFO, dayLabel, toDateKey, type AnyCategory, type EntryKind } from '../data';
+import { ACCOUNT_TYPE_INFO, categoriesFor, dayLabel, toDateKey, type AnyCategory, type EntryKind } from '../data';
 import { FREQUENCIES, FREQUENCY_LABEL, repeatHint, type Frequency } from '../recurring';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
@@ -32,12 +32,26 @@ function pressKey(raw: string, key: (typeof KEYS)[number]) {
 export default function AddExpenseScreen() {
   const c = useColors();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { expenses, accounts, recurring, defaultAccountId, saveExpense, deleteExpense, currencySymbol } = useStore();
+  const { expenses, accounts, recurring, defaultAccountId, saveExpense, deleteExpense, currencySymbol, categories, categoryInfo } = useStore();
   const existing = id ? expenses.find((e) => e.id === id) : undefined;
 
   const [raw, setRaw] = useState(existing ? String(existing.amount) : '');
   const [kind, setKind] = useState<EntryKind>(existing?.kind ?? 'expense');
-  const [category, setCategory] = useState<AnyCategory>(existing?.category ?? 'food');
+  const [category, setCategory] = useState<AnyCategory>(existing?.category ?? categoriesFor('expense', categories)[0]);
+  // Ids that existed when "New" was tapped: a category added on that screen is selected on return.
+  const idsBeforeNew = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!idsBeforeNew.current) return;
+    const created = categories.find((cat) => !idsBeforeNew.current!.has(cat.id));
+    if (created) {
+      idsBeforeNew.current = null;
+      setCategory(created.id);
+    }
+  }, [categories]);
+  const newCategory = () => {
+    idsBeforeNew.current = new Set(categories.map((cat) => cat.id));
+    router.push({ pathname: '/category-edit', params: { kind: kind === 'income' ? 'income' : 'expense' } });
+  };
   const [fromId, setFromId] = useState(existing?.accountId ?? defaultAccountId);
   const [pickedToId, setToId] = useState(existing?.toAccountId);
   // Falls back to another account, e.g. right after the user adds their second one.
@@ -45,7 +59,7 @@ export default function AddExpenseScreen() {
   const switchKind = (next: EntryKind) => {
     if (next === kind) return;
     setKind(next);
-    setCategory(next === 'income' ? 'salary' : next === 'transfer' ? 'transfer' : 'food');
+    setCategory(categoriesFor(next, categories)[0]);
   };
   const noun = KIND_LABEL[kind];
   const [note, setNote] = useState(existing?.note ?? '');
@@ -188,7 +202,7 @@ export default function AddExpenseScreen() {
         )}
 
         <View style={[styles.chips, isTransfer && { display: 'none' }]} accessibilityRole="radiogroup">
-          {categoriesFor(kind).map((cat) => {
+          {categoriesFor(kind, categories).map((cat) => {
             const selected = cat === category;
             return (
               <Pressable
@@ -199,11 +213,20 @@ export default function AddExpenseScreen() {
                 style={[styles.chip, { backgroundColor: selected ? c.primary : c.surfaceContainer }]}
               >
                 <Text style={[type.labelLg, { color: selected ? c.onPrimary : c.onSurface }]}>
-                  {CATEGORY_INFO[cat].emoji} {CATEGORY_INFO[cat].label}
+                  {categoryInfo(cat).emoji} {categoryInfo(cat).label}
                 </Text>
               </Pressable>
             );
           })}
+          <Pressable
+            onPress={newCategory}
+            accessibilityRole="button"
+            accessibilityLabel="New category"
+            style={[styles.chip, styles.newChip, { borderColor: c.outlineVariant }]}
+          >
+            <Icon name="add" size={18} color={c.primary} />
+            <Text style={[type.labelLg, { color: c.primary }]}>New</Text>
+          </Pressable>
         </View>
 
         <View style={[styles.fields, { backgroundColor: c.surface, borderColor: c.outlineVariant }]}>
@@ -329,6 +352,7 @@ const styles = StyleSheet.create({
   amount: { fontFamily: 'Inter_700Bold', fontSize: 48, lineHeight: 58, letterSpacing: -1, textAlign: 'center', marginTop: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
   chip: { paddingHorizontal: space.lg, height: 40, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
+  newChip: { flexDirection: 'row', gap: space.xs, borderWidth: 1, paddingLeft: space.md },
   fields: { borderWidth: 1, borderRadius: radius.md, overflow: 'hidden' },
   noteInput: { height: 52, paddingHorizontal: space.lg },
   fieldRow: {

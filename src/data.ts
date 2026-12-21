@@ -1,36 +1,106 @@
-/** Spending categories (budgets and the Stats breakdown use these). */
-export const CATEGORIES = ['food', 'travel', 'shopping', 'bills', 'fun', 'other'] as const;
-export type Category = (typeof CATEGORIES)[number];
-
-export const INCOME_CATEGORIES = ['salary', 'freelance', 'gift', 'other_income'] as const;
-export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
-
-export type AnyCategory = Category | IncomeCategory | 'transfer' | 'adjustment';
 export type EntryKind = 'expense' | 'income' | 'transfer' | 'adjustment';
+/** Entries of these kinds have a category you choose; transfers and adjustments have a fixed one. */
+export type CategoryKind = 'expense' | 'income';
 
-export const CATEGORY_INFO: Record<AnyCategory, { label: string; emoji: string; chart: string }> = {
-  food: { label: 'Food', emoji: '🍔', chart: '#0F766E' },
-  travel: { label: 'Travel', emoji: '🚌', chart: '#64748B' },
-  shopping: { label: 'Shopping', emoji: '🛍️', chart: '#479E96' },
-  bills: { label: 'Bills', emoji: '🧾', chart: '#F59E0B' },
-  fun: { label: 'Fun', emoji: '🎉', chart: '#80D5CB' },
-  other: { label: 'Other', emoji: '📦', chart: '#CBD5E1' },
-  salary: { label: 'Salary', emoji: '💼', chart: '#0F766E' },
-  freelance: { label: 'Freelance', emoji: '💻', chart: '#479E96' },
-  gift: { label: 'Gift', emoji: '🎁', chart: '#80D5CB' },
-  other_income: { label: 'Other', emoji: '📈', chart: '#CBD5E1' },
-  transfer: { label: 'Transfer', emoji: '🔁', chart: '#CBD5E1' },
-  adjustment: { label: 'Balance adjustment', emoji: '⚖️', chart: '#CBD5E1' },
+/** A category id. Built-in categories keep their original ids (food, salary, ...); new ones get a random id. */
+export type AnyCategory = string;
+/** Kept for readability where only spending categories are meant. */
+export type Category = string;
+
+export type CategoryDef = { id: string; kind: CategoryKind; label: string; emoji: string; color: string };
+export type CategoryInfo = Pick<CategoryDef, 'label' | 'emoji' | 'color'>;
+
+/** Colors offered for categories: used for the Stats chart and (faded) behind the emoji. */
+export const CATEGORY_COLORS = [
+  '#0F766E',
+  '#479E96',
+  '#80D5CB',
+  '#16A34A',
+  '#2563EB',
+  '#4F46E5',
+  '#9333EA',
+  '#DB2777',
+  '#DC2626',
+  '#EA580C',
+  '#F59E0B',
+  '#64748B',
+  '#CBD5E1',
+] as const;
+
+export const CATEGORY_EMOJIS = [
+  '🍔', '☕', '🛒', '🍺', '🚌', '🚗', '⛽', '✈️', '🛍️', '👕', '💄', '🧾',
+  '💡', '📱', '🏠', '🔧', '🎉', '🎮', '🎬', '🏋️', '💊', '🩺', '🎓', '📚',
+  '👶', '🐶', '🎁', '❤️', '💼', '💻', '📈', '💰', '🏦', '🪙', '📦', '🏷️',
+];
+
+/** Every entry of a kind ends up here when its category is deleted, so these can't be deleted. */
+export const OTHER_CATEGORY: Record<CategoryKind, string> = { expense: 'other', income: 'other_income' };
+
+export const DEFAULT_CATEGORIES: CategoryDef[] = [
+  { id: 'food', kind: 'expense', label: 'Food', emoji: '🍔', color: '#0F766E' },
+  { id: 'travel', kind: 'expense', label: 'Travel', emoji: '🚌', color: '#64748B' },
+  { id: 'shopping', kind: 'expense', label: 'Shopping', emoji: '🛍️', color: '#479E96' },
+  { id: 'bills', kind: 'expense', label: 'Bills', emoji: '🧾', color: '#F59E0B' },
+  { id: 'fun', kind: 'expense', label: 'Fun', emoji: '🎉', color: '#80D5CB' },
+  { id: 'other', kind: 'expense', label: 'Other', emoji: '📦', color: '#CBD5E1' },
+  { id: 'salary', kind: 'income', label: 'Salary', emoji: '💼', color: '#0F766E' },
+  { id: 'freelance', kind: 'income', label: 'Freelance', emoji: '💻', color: '#479E96' },
+  { id: 'gift', kind: 'income', label: 'Gift', emoji: '🎁', color: '#80D5CB' },
+  { id: 'other_income', kind: 'income', label: 'Other', emoji: '📈', color: '#CBD5E1' },
+];
+
+const FIXED_INFO: Record<'transfer' | 'adjustment', CategoryInfo> = {
+  transfer: { label: 'Transfer', emoji: '🔁', color: '#CBD5E1' },
+  adjustment: { label: 'Balance adjustment', emoji: '⚖️', color: '#CBD5E1' },
 };
 
-export const categoriesFor = (kind: EntryKind): readonly AnyCategory[] =>
-  kind === 'income'
-    ? INCOME_CATEGORIES
-    : kind === 'transfer'
-      ? ['transfer']
-      : kind === 'adjustment'
-        ? ['adjustment']
-        : CATEGORIES;
+export const categoryKindOf = (kind: EntryKind | undefined): CategoryKind => (kind === 'income' ? 'income' : 'expense');
+
+/** Name, emoji and color for any entry's category. Unknown ids (shouldn't happen) show as Other. */
+export function categoryInfo(id: string, categories: CategoryDef[]): CategoryInfo {
+  if (id === 'transfer' || id === 'adjustment') return FIXED_INFO[id];
+  return categories.find((c) => c.id === id) ?? { label: 'Other', emoji: '📦', color: '#CBD5E1' };
+}
+
+/** Categories to pick from for an entry kind, with Other last. */
+export function categoriesFor(kind: EntryKind, categories: CategoryDef[]): AnyCategory[] {
+  if (kind === 'transfer' || kind === 'adjustment') return [kind];
+  const ck = categoryKindOf(kind);
+  const own = categories.filter((c) => c.kind === ck).map((c) => c.id);
+  return [...own.filter((id) => id !== OTHER_CATEGORY[ck]), OTHER_CATEGORY[ck]];
+}
+
+/** The category an entry of this kind gets when its own is missing or doesn't fit. */
+export const fallbackCategory = (kind: EntryKind | undefined): AnyCategory =>
+  kind === 'transfer' || kind === 'adjustment' ? kind : OTHER_CATEGORY[categoryKindOf(kind)];
+
+/** Is this a valid category for an entry of that kind? */
+export const categoryFits = (id: string, kind: EntryKind | undefined, categories: CategoryDef[]) =>
+  kind === 'transfer' || kind === 'adjustment'
+    ? id === kind
+    : categories.some((c) => c.id === id && c.kind === categoryKindOf(kind));
+
+/** A color not used yet by categories of this kind (or the least used one). */
+export function nextCategoryColor(kind: CategoryKind, categories: CategoryDef[]) {
+  const used = categories.filter((c) => c.kind === kind).map((c) => c.color);
+  const count = (color: string) => used.filter((u) => u === color).length;
+  return [...CATEGORY_COLORS].sort((a, b) => count(a) - count(b))[0];
+}
+
+/**
+ * Data saved before custom categories existed has none: use the built-in ones. Always makes sure both
+ * "Other" categories exist, and moves entries whose category is missing (or of the wrong kind) to Other.
+ */
+export function migrateCategories<T extends { kind?: EntryKind; category: string }>(entries: T[], categories: CategoryDef[] | undefined) {
+  const list = categories?.length ? [...categories] : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  for (const kind of ['expense', 'income'] as const) {
+    const id = OTHER_CATEGORY[kind];
+    if (!list.some((c) => c.id === id)) list.push({ ...DEFAULT_CATEGORIES.find((c) => c.id === id)!, kind });
+  }
+  const fixed = entries.map((e) => (categoryFits(e.category, e.kind, list) ? e : { ...e, category: fallbackCategory(e.kind) }));
+  const changed = fixed.some((e, i) => e !== entries[i]);
+  return { categories: list, entries: changed ? fixed : entries };
+}
 
 /**
  * An expense, income or transfer entry. Entries saved before income existed have no `kind` and are
