@@ -142,7 +142,9 @@ export default function SettingsScreen() {
         `This replaces everything in Spendly with the backup${when}: ${plural(summary.entries, 'entry', 'entries')}, ${plural(
           summary.accounts,
           'account',
-        )}, ${plural(summary.recurring, 'recurring entry', 'recurring entries')}. What you have now will be lost.`,
+        )}, ${plural(summary.recurring, 'recurring entry', 'recurring entries')}${
+          summary.goals > 0 ? `, ${plural(summary.goals, 'savings goal')}` : ''
+        }. What you have now will be lost.`,
         [
           { text: 'Cancel', style: 'cancel' },
           {
