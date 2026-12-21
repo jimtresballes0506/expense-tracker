@@ -29,6 +29,7 @@ export const lightColors = {
     freelance: '#EAF1FF',
     gift: '#F3E8FF',
     other_income: '#F1F5F9',
+    transfer: '#F1F5F9',
   },
 };
 
@@ -62,6 +63,7 @@ export const darkColors: Colors = {
     freelance: '#1C2A44',
     gift: '#2E1F47',
     other_income: '#1E293B',
+    transfer: '#1E293B',
   },
 };
 

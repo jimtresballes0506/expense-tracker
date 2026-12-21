@@ -25,6 +25,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home') }} />
       <Tabs.Screen name="stats" options={{ title: 'Stats', tabBarIcon: tabIcon('bar_chart') }} />
       <Tabs.Screen name="budgets" options={{ title: 'Budgets', tabBarIcon: tabIcon('account_balance_wallet') }} />
+      <Tabs.Screen name="accounts" options={{ title: 'Accounts', tabBarIcon: tabIcon('account_balance') }} />
     </Tabs>
   );
 }

@@ -23,7 +23,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export default function SettingsScreen() {
   const c = useColors();
-  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, importExpenses } = useStore();
+  const { currency, currencySymbol, setCurrency, theme, setTheme, expenses, accounts, importExpenses } = useStore();
   const [pickingCurrency, setPickingCurrency] = useState(false);
   const [busy, setBusy] = useState<'export' | 'import' | null>(null);
 
@@ -58,7 +58,7 @@ export default function SettingsScreen() {
       }
       const file = new File(Paths.cache, `spendly-expenses-${toDateKey(new Date())}.csv`);
       file.create({ overwrite: true });
-      file.write(toCsv(expenses, currency));
+      file.write(toCsv(expenses, accounts, currency));
       await Sharing.shareAsync(file.uri, {
         mimeType: 'text/csv',
         UTI: 'public.comma-separated-values-text',
@@ -84,13 +84,15 @@ export default function SettingsScreen() {
         Alert.alert('No expenses found', 'Choose a CSV file exported from Spendly.');
         return;
       }
-      const { added, duplicates } = importExpenses(rows);
+      const { added, duplicates, newAccounts } = importExpenses(rows);
       const notes = [
         duplicates > 0 && `${plural(duplicates, 'duplicate')} skipped`,
         invalid > 0 && `${plural(invalid, 'unreadable row')} skipped`,
+        newAccounts.length > 0 &&
+          `new ${newAccounts.length === 1 ? 'account' : 'accounts'} added: ${newAccounts.join(', ')} (set ${newAccounts.length === 1 ? 'its' : 'their'} starting balance in Accounts)`,
       ].filter(Boolean);
       Alert.alert(
-        added > 0 ? `Imported ${plural(added, 'expense')}` : 'Nothing new to import',
+        added > 0 ? `Imported ${added} ${added === 1 ? 'entry' : 'entries'}` : 'Nothing new to import',
         notes.length ? `${notes.join(', ')}.` : undefined,
       );
     } catch (e) {

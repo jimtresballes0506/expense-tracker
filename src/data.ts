@@ -5,8 +5,8 @@ export type Category = (typeof CATEGORIES)[number];
 export const INCOME_CATEGORIES = ['salary', 'freelance', 'gift', 'other_income'] as const;
 export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
 
-export type AnyCategory = Category | IncomeCategory;
-export type EntryKind = 'expense' | 'income';
+export type AnyCategory = Category | IncomeCategory | 'transfer';
+export type EntryKind = 'expense' | 'income' | 'transfer';
 
 export const CATEGORY_INFO: Record<AnyCategory, { label: string; emoji: string; chart: string }> = {
   food: { label: 'Food', emoji: '🍔', chart: '#0F766E' },
@@ -19,12 +19,16 @@ export const CATEGORY_INFO: Record<AnyCategory, { label: string; emoji: string; 
   freelance: { label: 'Freelance', emoji: '💻', chart: '#479E96' },
   gift: { label: 'Gift', emoji: '🎁', chart: '#80D5CB' },
   other_income: { label: 'Other', emoji: '📈', chart: '#CBD5E1' },
+  transfer: { label: 'Transfer', emoji: '🔁', chart: '#CBD5E1' },
 };
 
 export const categoriesFor = (kind: EntryKind): readonly AnyCategory[] =>
-  kind === 'income' ? INCOME_CATEGORIES : CATEGORIES;
+  kind === 'income' ? INCOME_CATEGORIES : kind === 'transfer' ? ['transfer'] : CATEGORIES;
 
-/** An expense or an income entry. Entries saved before income existed have no `kind` and are expenses. */
+/**
+ * An expense, income or transfer entry. Entries saved before income existed have no `kind` and are
+ * expenses; entries saved before accounts existed are moved to the default account on load.
+ */
 export type Expense = {
   id: string;
   kind?: EntryKind;
@@ -34,7 +38,56 @@ export type Expense = {
   /** Local calendar date, YYYY-MM-DD */
   date: string;
   createdAt: number;
+  /** Account the money left (expense, transfer) or went into (income). */
+  accountId?: string;
+  /** Transfers only: account the money went into. */
+  toAccountId?: string;
 };
+
+export const ACCOUNT_TYPES = ['bank', 'ewallet', 'cash'] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+export const ACCOUNT_TYPE_INFO: Record<AccountType, { label: string; emoji: string }> = {
+  bank: { label: 'Bank', emoji: '🏦' },
+  ewallet: { label: 'E-wallet', emoji: '📱' },
+  cash: { label: 'Cash', emoji: '💵' },
+};
+
+export type Account = {
+  id: string;
+  name: string;
+  type: AccountType;
+  /** What the account held when it was added to Spendly. */
+  startingBalance: number;
+  createdAt: number;
+};
+
+export const defaultAccount = (): Account => ({ id: 'cash', name: 'Cash', type: 'cash', startingBalance: 0, createdAt: Date.now() });
+
+/**
+ * Data saved before accounts existed has no accounts: create a Cash account. Any entry without a known
+ * account (including all entries saved before accounts existed) is put in the first account.
+ */
+export function migrateAccounts(expenses: Expense[], accounts: Account[] | undefined) {
+  const list = accounts?.length ? accounts : [defaultAccount()];
+  const known = new Set(list.map((a) => a.id));
+  const fallback = list[0].id;
+  return {
+    accounts: list,
+    expenses: expenses.map((e) => (e.accountId && known.has(e.accountId) ? e : { ...e, accountId: fallback })),
+  };
+}
+
+/** Starting balance + income − expenses ± transfers. */
+export const accountBalance = (account: Account, entries: Expense[]) =>
+  entries.reduce((bal, e) => {
+    if (e.kind === 'transfer') {
+      if (e.accountId === account.id) bal -= e.amount;
+      if (e.toAccountId === account.id) bal += e.amount;
+      return bal;
+    }
+    if (e.accountId !== account.id) return bal;
+    return e.kind === 'income' ? bal + e.amount : bal - e.amount;
+  }, account.startingBalance);
 
 export const CURRENCIES = [
   { code: 'PHP', symbol: '₱' },
@@ -89,8 +142,10 @@ export const formatMoney = (amount: number, symbol: string, whole = false) => {
 export const sum = (list: Expense[]) => list.reduce((t, e) => t + e.amount, 0);
 
 export const isIncome = (e: Pick<Expense, 'kind'>) => e.kind === 'income';
-/** Only spending (excludes income entries). */
-export const spendingOf = (list: Expense[]) => list.filter((e) => !isIncome(e));
+export const isTransfer = (e: Pick<Expense, 'kind'>) => e.kind === 'transfer';
+export const isSpending = (e: Pick<Expense, 'kind'>) => !isIncome(e) && !isTransfer(e);
+/** Only spending (excludes income and transfers between your own accounts). */
+export const spendingOf = (list: Expense[]) => list.filter(isSpending);
 export const incomeOf = (list: Expense[]) => list.filter(isIncome);
 
 /** 0..1 normal, warning from 90%, over above 100%. */

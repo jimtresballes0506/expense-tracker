@@ -18,6 +18,8 @@ const SYMBOLS = {
   arrow_back: 'chevron.backward',
   ios_share: 'square.and.arrow.up',
   file_open: 'square.and.arrow.down',
+  account_balance: 'building.columns',
+  swap_horiz: 'arrow.left.arrow.right',
   delete: 'trash',
   check: 'checkmark',
 } as const;

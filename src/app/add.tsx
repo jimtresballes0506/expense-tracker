@@ -5,9 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/ui';
-import { categoriesFor, CATEGORY_INFO, dayLabel, isIncome, toDateKey, type AnyCategory, type EntryKind } from '../data';
+import { ACCOUNT_TYPE_INFO, categoriesFor, CATEGORY_INFO, dayLabel, toDateKey, type AnyCategory, type EntryKind } from '../data';
 import { useStore } from '../store';
 import { radius, space, type, useColors } from '../theme';
+
+const KIND_LABEL: Record<EntryKind, string> = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'backspace'] as const;
 
@@ -23,21 +25,33 @@ function pressKey(raw: string, key: (typeof KEYS)[number]) {
 export default function AddExpenseScreen() {
   const c = useColors();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { expenses, saveExpense, deleteExpense, currencySymbol } = useStore();
+  const { expenses, accounts, defaultAccountId, saveExpense, deleteExpense, currencySymbol } = useStore();
   const existing = id ? expenses.find((e) => e.id === id) : undefined;
 
   const [raw, setRaw] = useState(existing ? String(existing.amount) : '');
-  const [kind, setKind] = useState<EntryKind>(existing && isIncome(existing) ? 'income' : 'expense');
+  const [kind, setKind] = useState<EntryKind>(existing?.kind ?? 'expense');
   const [category, setCategory] = useState<AnyCategory>(existing?.category ?? 'food');
+  const [fromId, setFromId] = useState(existing?.accountId ?? defaultAccountId);
+  const [pickedToId, setToId] = useState(existing?.toAccountId);
+  // Falls back to another account, e.g. right after the user adds their second one.
+  const toId = pickedToId && pickedToId !== fromId ? pickedToId : (accounts.find((a) => a.id !== fromId)?.id ?? fromId);
   const switchKind = (next: EntryKind) => {
     if (next === kind) return;
     setKind(next);
-    setCategory(next === 'income' ? 'salary' : 'food');
+    setCategory(next === 'income' ? 'salary' : next === 'transfer' ? 'transfer' : 'food');
   };
-  const noun = kind === 'income' ? 'Income' : 'Expense';
+  const noun = KIND_LABEL[kind];
   const [note, setNote] = useState(existing?.note ?? '');
   const [date, setDate] = useState(existing?.date ?? toDateKey(new Date()));
-  const [pickingDate, setPickingDate] = useState(false);
+  const [picking, setPicking] = useState<'date' | 'from' | 'to' | null>(null);
+  const togglePicker = (p: 'date' | 'from' | 'to') => setPicking((cur) => (cur === p ? null : p));
+
+  const isTransfer = kind === 'transfer';
+  const canTransfer = accounts.length >= 2;
+  const accountName = (accountId: string) => {
+    const a = accounts.find((x) => x.id === accountId);
+    return a ? `${ACCOUNT_TYPE_INFO[a.type].emoji} ${a.name}` : '';
+  };
 
   const recentDays = useMemo(
     () =>
@@ -50,13 +64,59 @@ export default function AddExpenseScreen() {
   );
 
   const amount = Number(raw);
-  const canSave = raw !== '' && amount > 0;
+  const canSave = raw !== '' && amount > 0 && (!isTransfer || (canTransfer && fromId !== toId));
 
   const save = () => {
     if (!canSave) return;
-    saveExpense({ id: existing?.id, kind, amount: Math.round(amount * 100) / 100, category, note: note.trim(), date });
+    saveExpense({
+      id: existing?.id,
+      kind,
+      amount: Math.round(amount * 100) / 100,
+      category,
+      note: note.trim(),
+      date,
+      accountId: fromId,
+      toAccountId: isTransfer ? toId : undefined,
+    });
     router.back();
   };
+
+  const accountRow = (which: 'from' | 'to', label: string, value: string) => (
+    <Pressable
+      onPress={() => togglePicker(which)}
+      style={[styles.fieldRow, { borderTopColor: c.outlineVariant }]}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}`}
+    >
+      <Text style={[type.bodyLg, styles.fieldLabel, { color: c.onSurfaceVariant }]}>{label}</Text>
+      <Text numberOfLines={1} style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>
+        {value}
+      </Text>
+      <Icon name="chevron_right" size={20} color={c.outline} />
+    </Pressable>
+  );
+
+  const chipRow = <T extends string>(items: { key: T; label: string }[], selected: T, onPick: (key: T) => void) => (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
+      {items.map((item) => {
+        const on = item.key === selected;
+        return (
+          <Pressable
+            key={item.key}
+            onPress={() => {
+              onPick(item.key);
+              setPicking(null);
+            }}
+            style={[styles.chip, { backgroundColor: on ? c.primary : c.surfaceContainer }]}
+          >
+            <Text style={[type.labelLg, { color: on ? c.onPrimary : c.onSurface }]}>{item.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+  const accountChips = (exclude?: string) =>
+    accounts.filter((a) => a.id !== exclude).map((a) => ({ key: a.id, label: accountName(a.id) }));
 
   const remove = () => {
     if (!existing) return;
@@ -85,7 +145,7 @@ export default function AddExpenseScreen() {
 
       <ScrollView contentContainerStyle={styles.top} keyboardShouldPersistTaps="handled">
         <View style={[styles.kindSwitch, { backgroundColor: c.surfaceContainer }]} accessibilityRole="radiogroup">
-          {(['expense', 'income'] as const).map((k) => {
+          {(['expense', 'income', 'transfer'] as const).map((k) => {
             const selected = k === kind;
             return (
               <Pressable
@@ -96,7 +156,7 @@ export default function AddExpenseScreen() {
                 style={[styles.kindItem, selected && { backgroundColor: c.surface }]}
               >
                 <Text style={[type.labelLg, { color: selected ? c.onSurface : c.onSurfaceVariant }]}>
-                  {k === 'income' ? 'Income' : 'Expense'}
+                  {KIND_LABEL[k]}
                 </Text>
               </Pressable>
             );
@@ -114,7 +174,18 @@ export default function AddExpenseScreen() {
           {raw || '0.00'}
         </Text>
 
-        <View style={styles.chips} accessibilityRole="radiogroup">
+        {isTransfer && !canTransfer && (
+          <View style={[styles.notice, { backgroundColor: c.surfaceContainer }]}>
+            <Text style={[type.bodyMd, { color: c.onSurfaceVariant, flex: 1 }]}>
+              Transfers move money between your own accounts. Add a second account first.
+            </Text>
+            <Pressable onPress={() => router.push('/account')} hitSlop={8}>
+              <Text style={[type.labelLg, { color: c.primary }]}>Add account</Text>
+            </Pressable>
+          </View>
+        )}
+
+        <View style={[styles.chips, isTransfer && { display: 'none' }]} accessibilityRole="radiogroup">
           {categoriesFor(kind).map((cat) => {
             const selected = cat === category;
             return (
@@ -143,9 +214,16 @@ export default function AddExpenseScreen() {
             returnKeyType="done"
             maxLength={60}
           />
+          {accountRow('from', kind === 'income' ? 'To' : 'From', accountName(fromId))}
+          {picking === 'from' &&
+            chipRow(accountChips(), fromId, (key) => {
+              setFromId(key);
+            })}
+          {isTransfer && canTransfer && accountRow('to', 'To', accountName(toId))}
+          {isTransfer && picking === 'to' && chipRow(accountChips(fromId), toId, setToId)}
           <Pressable
-            onPress={() => setPickingDate((v) => !v)}
-            style={[styles.dateRow, { borderTopColor: c.outlineVariant }]}
+            onPress={() => togglePicker('date')}
+            style={[styles.fieldRow, { borderTopColor: c.outlineVariant }]}
             accessibilityRole="button"
             accessibilityLabel={`Date: ${dayLabel(date)}`}
           >
@@ -153,27 +231,13 @@ export default function AddExpenseScreen() {
             <Text style={[type.bodyLg, { color: c.onSurface, flex: 1 }]}>{dayLabel(date)}</Text>
             <Icon name="chevron_right" size={20} color={c.outline} />
           </Pressable>
+          {picking === 'date' &&
+            chipRow(
+              recentDays.map((d) => ({ key: d, label: dayLabel(d) })),
+              date,
+              setDate,
+            )}
         </View>
-
-        {pickingDate && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
-            {recentDays.map((d) => {
-              const selected = d === date;
-              return (
-                <Pressable
-                  key={d}
-                  onPress={() => {
-                    setDate(d);
-                    setPickingDate(false);
-                  }}
-                  style={[styles.chip, { backgroundColor: selected ? c.primary : c.surfaceContainer }]}
-                >
-                  <Text style={[type.labelLg, { color: selected ? c.onPrimary : c.onSurface }]}>{dayLabel(d)}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
       </ScrollView>
 
       <View style={styles.bottom}>
@@ -222,7 +286,7 @@ const styles = StyleSheet.create({
   chip: { paddingHorizontal: space.lg, height: 40, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
   fields: { borderWidth: 1, borderRadius: radius.md, overflow: 'hidden' },
   noteInput: { height: 52, paddingHorizontal: space.lg },
-  dateRow: {
+  fieldRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
@@ -230,7 +294,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  days: { gap: space.sm },
+  fieldLabel: { width: 48 },
+  days: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.lg,
+    borderRadius: radius.md,
+  },
   bottom: { paddingHorizontal: space.page, paddingBottom: space.sm, gap: space.md },
   save: { height: 52, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   keypad: { flexDirection: 'row', flexWrap: 'wrap' },
